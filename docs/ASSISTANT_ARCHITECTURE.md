@@ -144,7 +144,9 @@ The writer returns structured sentences that cite fact IDs and deterministic lim
 IDs. Validation occurs before a terminal success is persisted:
 
 - every sentence cites at least one supplied fact;
-- every number is present in that sentence's cited facts with the same unit and meaning;
+- every number, in digits or in words, is present in that sentence's cited facts with the
+  same unit and meaning. A number in a fact's name supports only that name ("Type 4"), and
+  the length of a period only passes if the facts cover that period;
 - cited IDs exist and remain within their source boundary;
 - output respects maximum token and word limits;
 - prompt leakage, refusal text, health/causal/advice language, malformed output,
