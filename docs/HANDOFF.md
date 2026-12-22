@@ -1,12 +1,26 @@
 # Handoff
 
+## 0.3.6 (22 Dec 2026)
+
+Version 0.3.6 (17) answers for the days that a question names, see below (#53). #54 raised the
+version. The contract and the client copy are unchanged, so no other app needs an update.
+
+Checked:
+
+- CI on `678e0f5`, the released commit: **PASS**; 366 app and 45 client tests, lint and the debug
+  build.
+- The [public APK](https://github.com/noamvb/local-llm/releases/tag/v0.3.6): checksum, package,
+  version code 17, the same signer as 0.3.5, and the new code is in it.
+
+Not checked: anything on a phone, including the update from 0.3.5.
+
 ## Questions about last week, November and other periods (22 Dec 2026)
 
 The router knew only a few periods, such as today, yesterday and the last 30 days. "Last week",
 "the last two weeks", "since Monday", "in November" and "last year" were all answered for the last
 30 days. The new `PeriodParser` finds the days that a question names.
 `docs/ASSISTANT_ARCHITECTURE.md` has its rules. The contract and the client copy are unchanged.
-Not released: the version is still 0.3.5 (16).
+Released as 0.3.6 (17).
 
 Four things to know:
 
@@ -127,7 +141,7 @@ Found on the way, not fixed here:
 
 - The router knows only a few periods. "Last week", "the last two weeks", "since Monday", "in
   November" and "last year" are all answered for the last 30 days, and the answer seldom says so.
-  Fixed after 0.3.5, see above.
+  Fixed in 0.3.6, see above.
 - Still refused: a sentence that names no fact, such as "This average is rising", and "This
   results in a total of 12", because "results in" counts as causal language.
 - The prompt gives no unit, so an average of 7 minutes becomes "an average duration of 7".
@@ -173,7 +187,7 @@ sent as `ExplicitDates` with the date before today in the phone's time zone, and
 are matched whole. The contract and the client copy are unchanged, so no other app needs an
 update. #42 holds the change and #44 raised the version to 0.3.4 (15).
 
-The prompt calls this period "the previous day" and gives no date (after 0.3.5 it names no period,
+The prompt calls this period "the previous day" and gives no date (since 0.3.6 it names no period,
 see above). The model repeats a date, and the answer check then rejects the answer, because no fact
 carries that date. History stores the date, and Poop Schedule shows it.
 
