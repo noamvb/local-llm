@@ -54,8 +54,10 @@ Not checked: anything on a phone.
 
 Found on the way, not fixed here:
 
-- Cannsheet's Assistant does not show which days an answer covers. If the Assistant asks back or
-  refuses, it shows "Output Failed Verification" instead of the reason.
+- Cannsheet's Assistant did not show which days an answer covers, and said "Output Failed
+  Verification" when the Assistant asked back or refused. Cannsheet 1.15.2 (22 Dec 2026) fixes both.
+  Like Poop Schedule, it reads the days from the text of the saved period, such as
+  `LastDays(days=30)`. If these classes or fields are renamed, the line vanishes in both apps.
 - A question that compares two periods is answered for the first one only. Neither app reads
   `comparison`.
 
