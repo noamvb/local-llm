@@ -195,7 +195,7 @@ internal class AssistantOrchestratorV2(
                     clientId = request.initiatingClient,
                     task = InsightTask.PERIOD_SUMMARY,
                     subject = writerPrompt,
-                    period = period?.let { Period(label = periodLabel(it, today), start = null, end = null) },
+                    period = periodLabel(period)?.let { Period(label = it, start = null, end = null) },
                     facts = allFacts.map { fact ->
                         com.noamv.localllm.contract.Fact(
                             label = fact.displayLabel,
@@ -299,14 +299,11 @@ internal class AssistantOrchestratorV2(
             query.period.takeUnless { query.metrics.singleOrNull() == MetricId.CANNSHEET_INVENTORY_REMAINING }
 
         /**
-         * How the prompt names the period. Given a date, the model repeats it, and the answer check
-         * then rejects the answer, because no fact carries that date. "The previous day" passed the
-         * check more often than "yesterday" did.
+         * How the prompt names the period. Dates are left to the question: the model repeats them, and
+         * the answer check then rejects the answer, because no fact carries them.
          */
-        private fun periodLabel(period: QueryPeriod, today: LocalDate): String {
-            val yesterday = today.minusDays(1).toString()
-            return if (period == QueryPeriod.ExplicitDates(yesterday, yesterday)) "the previous day" else period.toString()
-        }
+        private fun periodLabel(period: QueryPeriod?): String? =
+            period?.takeUnless { it is QueryPeriod.ExplicitDates }?.toString()
 
         fun buildWriterPrompt(
             question: String,

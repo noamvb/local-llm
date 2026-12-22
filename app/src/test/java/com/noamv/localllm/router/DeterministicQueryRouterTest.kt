@@ -27,8 +27,7 @@ class DeterministicQueryRouterTest {
         val query = (decision as RouterDecision.Query).query
         assertEquals(listOf(AppSource.CANNSHEET), query.sources)
         assertTrue(query.metrics.contains(MetricId.CANNSHEET_RECORDED_SPEND))
-        assertTrue(query.period is QueryPeriod.LastDays)
-        assertEquals(30, (query.period as QueryPeriod.LastDays).days)
+        assertEquals(QueryPeriod.ExplicitDates("2026-12-01", "2026-12-22"), query.period)
         assertEquals(QueryComparison.NONE, query.comparison)
     }
 
@@ -44,8 +43,7 @@ class DeterministicQueryRouterTest {
         val query = (decision as RouterDecision.Query).query
         assertEquals(listOf(AppSource.POOP_SCHEDULE), query.sources)
         assertTrue(query.metrics.contains(MetricId.POOP_BRISTOL_TYPE_COUNTS) || query.metrics.contains(MetricId.POOP_ENTRY_COUNT))
-        assertTrue(query.period is QueryPeriod.LastDays)
-        assertEquals(7, (query.period as QueryPeriod.LastDays).days)
+        assertEquals(THIS_WEEK, query.period)
         assertTrue(query.groupings.contains(QueryGrouping.DAY))
         assertEquals(1, query.filters.size)
         assertEquals("poop.bristol_type", query.filters[0].field)
@@ -168,17 +166,17 @@ class DeterministicQueryRouterTest {
     @Test
     fun testNeverIsNotAllTime() {
         assertEquals(QueryPeriod.LastDays(1), periodOf("How many times did I go today? I never keep track."))
-        assertEquals(QueryPeriod.LastDays(7), periodOf("Which days did I never go this week?"))
+        assertEquals(THIS_WEEK, periodOf("Which days did I never go this week?"))
     }
 
     @Test
     fun testEveryIsNotAllTime() {
-        assertEquals(QueryPeriod.LastDays(7), periodOf("Did I go every day this week?"))
+        assertEquals(THIS_WEEK, periodOf("Did I go every day this week?"))
     }
 
     @Test
     fun testHoweverIsNotAllTime() {
-        assertEquals(QueryPeriod.LastDays(7), periodOf("I was away this week; however, how many times did I go?"))
+        assertEquals(THIS_WEEK, periodOf("I was away this week; however, how many times did I go?"))
     }
 
     @Test
@@ -198,5 +196,6 @@ class DeterministicQueryRouterTest {
 
     private companion object {
         val TODAY: LocalDate = LocalDate.parse("2026-12-22")
+        val THIS_WEEK = QueryPeriod.ExplicitDates("2026-12-21", "2026-12-22")
     }
 }
