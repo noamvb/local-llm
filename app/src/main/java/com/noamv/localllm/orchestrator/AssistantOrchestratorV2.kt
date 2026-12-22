@@ -252,6 +252,7 @@ internal class AssistantOrchestratorV2(
                 val validationResult = SentenceCitationValidator.validate(
                     generatedText = lengthValidatedText,
                     facts = allFacts,
+                    period = period,
                 ).let { res ->
                     if (allWarnings.isNotEmpty()) {
                         res.copy(limitations = (res.limitations + allWarnings).distinct())

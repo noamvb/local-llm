@@ -3,6 +3,7 @@ package com.noamv.localllm.validation
 import com.noamv.localllm.contract.v2.AppSource
 import com.noamv.localllm.contract.v2.AssistantTerminalStatus
 import com.noamv.localllm.contract.v2.FactEvidence
+import com.noamv.localllm.contract.v2.QueryPeriod
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -361,5 +362,111 @@ class SentenceCitationValidatorTest {
         for (text in listOf("On Oct 22 you logged 3 entries.", "On the 22nd of October you logged 3 entries.", "In 2026 you logged 3 entries.")) {
             assertEquals(text, AssistantTerminalStatus.VALIDATED, SentenceCitationValidator.validate(text, listOf(fact)).status)
         }
+    }
+
+    // The facts below have the wording that Poop Schedule sends.
+    private val morning = activeDays.copy(
+        factId = "fact-morning",
+        metricId = "poop.time_band_counts",
+        displayLabel = "Entries in Morning",
+        displayValue = "1",
+        denominator = 5L,
+        coveragePercent = 100,
+        qualifier = "1 entries in Morning",
+    )
+
+    private val total = morning.copy(
+        factId = "fact-total",
+        metricId = "poop.entry_count",
+        displayLabel = "Total entries recorded",
+        denominator = 1L,
+        qualifier = "1 recorded bowel movements",
+    )
+
+    private val type4 = morning.copy(
+        factId = "fact-type-4",
+        metricId = "poop.bristol_type_counts",
+        displayLabel = "Bristol Type 4 entries",
+        displayValue = "2",
+        denominator = 3L,
+        qualifier = "2 entries classified as Bristol Type 4",
+    )
+
+    private fun assertStatus(expected: AssistantTerminalStatus, text: String, fact: FactEvidence, period: QueryPeriod? = null) =
+        assertEquals("$text ($period)", expected, SentenceCitationValidator.validate(text, listOf(fact), period = period).status)
+
+    private fun assertAccepted(text: String, fact: FactEvidence, period: QueryPeriod? = null) =
+        assertStatus(AssistantTerminalStatus.VALIDATED, text, fact, period)
+
+    private fun assertRefused(text: String, fact: FactEvidence, period: QueryPeriod? = null) =
+        assertStatus(AssistantTerminalStatus.FAILED_VALIDATION, text, fact, period)
+
+    @Test
+    fun testNumberWordsAreReadLikeDigits() {
+        assertAccepted("You recorded one entry.", total)
+        assertAccepted("You recorded Thirty-one entries.", total.copy(displayValue = "31"))
+        assertAccepted("You recorded sixteen entries.", total.copy(displayValue = "16"))
+        assertAccepted("You recorded two hundred entries.", total.copy(displayValue = "200"))
+        assertAccepted("You recorded one hundred and twelve entries.", total.copy(displayValue = "112"))
+    }
+
+    @Test
+    fun testWrongNumberWordsFail() {
+        for (word in listOf("zero", "two", "three", "seven", "thirty", "twenty-one", "one hundred", "one hundred and one")) {
+            assertRefused("You had $word entries in the Morning.", morning)
+        }
+        assertAccepted("You had one entry in the Morning.", morning)
+    }
+
+    @Test
+    fun testSmallWrongNumbersFail() {
+        for (number in listOf(1, 2, 7, 30, 90)) {
+            assertRefused("You had $number entries in the Morning.", morning.copy(displayValue = "3", qualifier = "3 entries in Morning"))
+        }
+    }
+
+    @Test
+    fun testNumberInAFactNameGroundsOnlyThatName() {
+        assertAccepted("Two entries were classified as Bristol Type 4.", type4)
+        assertAccepted("Two entries were classified as Bristol type four.", type4)
+        assertRefused("You had 4 entries of a Bristol type.", type4)
+        // 3 is the number of all entries.
+        assertRefused("Two entries were classified as Bristol Type 3.", type4)
+    }
+
+    @Test
+    fun testCountsInTheNoteAreGrounded() {
+        val average = duration.copy(qualifier = "Recorded for 3 of 4 entries")
+        assertAccepted("Your average duration was 8 minutes, recorded for 3 of 4 entries.", average)
+        assertAccepted("You have four entries.", average)
+        assertRefused("You have five entries with a duration.", average)
+
+        val days = activeDays.copy(displayValue = "19", qualifier = "19 of 30 days had at least one recorded entry")
+        assertAccepted("Nineteen of 30 days had at least one entry.", days)
+        assertRefused("You had one entry on your active days.", days)
+        assertRefused("Your active days had at least two entries.", days)
+    }
+
+    @Test
+    fun testLengthOfThePeriodMustBeTheCoveredPeriod() {
+        val month = QueryPeriod.LastDays(30)
+        assertAccepted("In the last 30 days you had one entry in the Morning.", morning, month)
+        assertAccepted("In the last thirty days you had one entry in the Morning.", morning, month)
+        assertAccepted("Over a period of 30 days you had one entry in the Morning.", morning, month)
+        for (other in listOf("last 7 days", "last two weeks", "past 90 days", "last 6 months", "last 1 day", "last 5 days", "last 2 years")) {
+            assertRefused("In the $other you had one entry in the Morning.", morning, month)
+        }
+
+        assertAccepted("In the last three months you had one entry in the Morning.", morning, QueryPeriod.LastDays(90))
+        assertAccepted("In the last 24 hours you had one entry in the Morning.", morning, QueryPeriod.LastDays(1))
+        assertAccepted("In those 7 days you had one entry in the Morning.", morning, QueryPeriod.ExplicitDates("2026-12-01", "2026-12-07"))
+        for (period in listOf(null, QueryPeriod.AllTime, QueryPeriod.ExplicitDates("2026-12-01", "2026-12-99"))) {
+            assertRefused("In the last 30 days you had one entry in the Morning.", morning, period)
+        }
+    }
+
+    @Test
+    fun testCoverageIsNotACount() {
+        assertRefused("You had 100 entries in the Morning.", morning)
     }
 }

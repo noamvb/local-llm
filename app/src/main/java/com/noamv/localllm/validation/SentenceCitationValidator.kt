@@ -4,11 +4,13 @@ import com.noamv.localllm.contract.v2.AssistantTerminalResult
 import com.noamv.localllm.contract.v2.AssistantTerminalStatus
 import com.noamv.localllm.contract.v2.FactEvidence
 import com.noamv.localllm.contract.v2.LimitationId
+import com.noamv.localllm.contract.v2.QueryPeriod
 import com.noamv.localllm.contract.v2.SentenceCitation
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import java.util.regex.Pattern
 
@@ -25,13 +27,22 @@ import java.util.regex.Pattern
  * 7. Navigation target validation
  * 8. Every assertive sentence cites >= 1 fact (citedFactIds.isEmpty() check)
  * 9. Per-sentence metric and unit comparison (fact.unit)
- * 10. Number normalization via BigDecimal (comma-grouped, signed, decimal normalization)
+ * 10. Number normalization via BigDecimal (comma-grouped, signed, decimal normalization, number words)
  * 11. Safety escaping of unvalidated drafts
  */
 object SentenceCitationValidator {
 
+    private const val ONE_TO_NINE = "(?:one|two|three|four|five|six|seven|eight|nine)"
+
+    private const val BELOW_HUNDRED =
+        "(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ]$ONE_TO_NINE)?|zero|$ONE_TO_NINE|" +
+            "ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)"
+
+    /** Digits, or words up to 9,999: the model writes most small numbers as words. */
     private val NUMBER_PATTERN = Pattern.compile(
-        "(?:\\$|\\b)[+-]?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?%?(?![\\w%])",
+        "(?:\\$|\\b)[+-]?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?%?(?![\\w%])|" +
+            "\\b$BELOW_HUNDRED(?: hundred(?: (?:and )?$BELOW_HUNDRED)?)?\\b",
+        Pattern.CASE_INSENSITIVE,
     )
 
     private val CLINICAL_OR_CAUSAL_PATTERN = Pattern.compile(
@@ -63,10 +74,12 @@ object SentenceCitationValidator {
         Pattern.CASE_INSENSITIVE,
     )
 
+    /** [period] is the period that [facts] cover. Null if they cover none, as the stash does. */
     fun validate(
         generatedText: String,
         facts: List<FactEvidence>,
         limitationIds: List<LimitationId> = emptyList(),
+        period: QueryPeriod? = null,
     ): AssistantTerminalResult {
         val trimmed = generatedText.trim()
         if (trimmed.isEmpty()) {
@@ -140,10 +153,16 @@ object SentenceCitationValidator {
 
         // Pre-parse facts into normalized numeric and unit representations
         val parsedFacts = facts.map { fact ->
+            val labelNumbers = extractNumbers(fact.displayLabel)
+            val names = labelNumbers.filter { it.wordBefore != null }.map { it.phrase }
+            // The number in "Type 4" or "at least one" belongs to that phrase. It is not a count.
+            val (inPhrases, counts) = (labelNumbers + extractNumbers(fact.qualifier.orEmpty()))
+                .partition { it.phrase in names || it.wordBefore == "least" }
             ParsedFact(
                 fact = fact,
-                numbers = extractNumberTokens(fact.displayValue).mapNotNull(::parseNormalizedNumber) +
-                    listOfNotNull(fact.denominator?.let { BigDecimal(it) }, fact.coveragePercent?.let { BigDecimal(it) }),
+                numbers = (extractNumbers(fact.displayValue) + counts).map { it.value } +
+                    listOfNotNull(fact.denominator?.let { BigDecimal(it) }),
+                phrases = inPhrases.map { it.phrase },
                 keywords = words(fact.displayLabel + " " + fact.metricId.substringAfter('.'))
                     .filter { it.length >= 3 && it !in KEYWORD_STOPWORDS }
                     .map(::normalizePlural)
@@ -158,13 +177,17 @@ object SentenceCitationValidator {
             listOf(BigDecimal(it.monthValue), BigDecimal(it.dayOfMonth))
         }.toSet()
 
+        val phrases = parsedFacts.flatMap { it.phrases }.toSet()
+        val phraseWords = phrases.map { it.first }.toSet()
+        val periodHours = period?.let(::lengthInHours)
+
         for (sentence in sentences) {
             val sentenceLower = sentence.lowercase(Locale.ROOT)
             val sentenceWords = words(sentence).map(::normalizePlural).toSet()
             val citedFactIds = mutableListOf<String>()
 
-            // Extract numeric tokens in the sentence
-            val numbersInSentence = extractNumberTokens(sentence)
+            // Extract the numbers in the sentence
+            val numbersInSentence = extractNumbers(sentence)
             val dateContextNumbers = dateContextNumbers(sentence)
 
             for (parsed in parsedFacts) {
@@ -174,13 +197,7 @@ object SentenceCitationValidator {
                 val matchesLabel = (labelLower.isNotEmpty() && sentenceLower.contains(labelLower)) ||
                     parsed.keywords.any { it in sentenceWords }
 
-                val matchesNumber = numbersInSentence.any { numToken ->
-                    val numParsed = parseNormalizedNumber(numToken) ?: return@any false
-                    parsed.numbers.any { matchesNumber(numParsed, it) } &&
-                        isUnitCompatible(numToken, fact.unit, fact.displayValue)
-                }
-
-                if (matchesLabel || matchesNumber) {
+                if (matchesLabel || numbersInSentence.any { it.wordBefore !in phraseWords && parsed.supportsCount(it) }) {
                     citedFactIds.add(fact.factId)
                 }
             }
@@ -192,25 +209,22 @@ object SentenceCitationValidator {
             }
 
             // T4b, T4e: Check if numbers in the sentence are grounded and unit-compatible
-            for (numToken in numbersInSentence) {
-                val numParsed = parseNormalizedNumber(numToken)
-                if (numParsed != null) {
-                    val matchingFact = parsedFacts.firstOrNull { parsed ->
-                        val matchesNum = parsed.numbers.any { matchesNumber(numParsed, it) }
-                        matchesNum && isUnitCompatible(numToken, parsed.fact.unit, parsed.fact.displayValue)
-                    }
-
-                    if (matchingFact == null) {
-                        // Dates and benign ordinals need an independently cited fact and cannot waive units.
-                        val isStandardPeriodOrOrdinal = !numToken.startsWith("$") && !numToken.endsWith("%") &&
-                            (
-                                numParsed in ALLOWED_ORDINAL_NUMBERS || numParsed in periodYears ||
-                                    (numParsed in periodDateNumbers && numParsed in dateContextNumbers)
-                                )
-                        if (!isStandardPeriodOrOrdinal || citedFactIds.isEmpty()) {
-                            issues.add("Ungrounded or unit-mismatched number '$numToken' found in sentence: '$sentence'")
-                        }
-                    }
+            for (number in numbersInSentence) {
+                val isSupported = when {
+                    number.wordBefore in phraseWords -> number.phrase in phrases
+                    number.hours != null && number.hours == periodHours -> true
+                    // "The last two weeks" may repeat the question while the facts cover another period.
+                    number.hours != null && number.wordBefore in PERIOD_WORDS -> false
+                    else -> parsedFacts.any { it.supportsCount(number) }
+                }
+                // Dates need an independently cited fact and cannot waive units.
+                val isDate = !number.text.startsWith("$") && !number.text.endsWith("%") && citedFactIds.isNotEmpty() &&
+                    (
+                        number.value in periodYears ||
+                            (number.value in periodDateNumbers && number.value in dateContextNumbers)
+                        )
+                if (!isSupported && !isDate) {
+                    issues.add("Ungrounded or unit-mismatched number '${number.text}' found in sentence: '$sentence'")
                 }
             }
 
@@ -252,23 +266,40 @@ object SentenceCitationValidator {
         return true
     }
 
-    private fun parseNormalizedNumber(token: String): BigDecimal? {
-        val clean = token.replace("$", "")
-            .replace("%", "")
-            .replace(",", "")
-            .trim()
-        return try {
-            BigDecimal(clean)
-        } catch (_: Exception) {
-            null
+    private fun extractNumbers(text: String): List<NumberToken> {
+        val matcher = NUMBER_PATTERN.matcher(text)
+        val tokens = mutableListOf<NumberToken>()
+        while (matcher.find()) {
+            val token = matcher.group()
+            val value = if (token.last().isLetter()) {
+                BigDecimal(words(token).fold(0) { sum, word -> if (word == "hundred") sum * 100 else sum + (NUMBER_WORDS[word] ?: 0) })
+            } else {
+                BigDecimal(token.filterNot { it in "$%," })
+            }
+            val unit = TIME_UNIT_AFTER.find(text.substring(matcher.end()))?.groupValues?.get(1)?.lowercase(Locale.ROOT)
+            tokens.add(
+                NumberToken(
+                    text = token,
+                    value = value,
+                    wordBefore = WORD_BEFORE.find(text.substring(0, matcher.start()))?.groupValues?.get(1)?.lowercase(Locale.ROOT),
+                    hours = HOURS_PER_UNIT[unit]?.let { value * BigDecimal(it) },
+                ),
+            )
         }
+        return tokens
     }
 
-    private fun extractNumberTokens(text: String): List<String> {
-        val matcher = NUMBER_PATTERN.matcher(text)
-        val tokens = mutableListOf<String>()
-        while (matcher.find()) tokens.add(matcher.group())
-        return tokens
+    private fun lengthInHours(period: QueryPeriod): BigDecimal? {
+        val days = when (period) {
+            is QueryPeriod.LastDays -> period.days.toLong()
+            is QueryPeriod.ExplicitDates -> {
+                val start = parseIsoDate(period.start) ?: return null
+                val end = parseIsoDate(period.end) ?: return null
+                ChronoUnit.DAYS.between(start, end) + 1
+            }
+            QueryPeriod.AllTime -> return null
+        }
+        return BigDecimal(days * 24)
     }
 
     private fun matchesNumber(sentenceNumber: BigDecimal, factNumber: BigDecimal): Boolean =
@@ -357,11 +388,42 @@ object SentenceCitationValidator {
         return "[UNVALIDATED GENERATION]: $safe"
     }
 
+    private data class NumberToken(
+        val text: String,
+        val value: BigDecimal,
+        val wordBefore: String?,
+        /** The length of "30 days" or "one month". Null if no unit of time follows the number. */
+        val hours: BigDecimal?,
+    ) {
+        /** "type" and 4 for "Type 4". */
+        val phrase: Pair<String?, BigDecimal> get() = wordBefore to value
+    }
+
     private data class ParsedFact(
         val fact: FactEvidence,
         val numbers: List<BigDecimal>,
+        val phrases: List<Pair<String?, BigDecimal>>,
         val keywords: Set<String>,
-    )
+    ) {
+        fun supportsCount(number: NumberToken): Boolean =
+            numbers.any { matchesNumber(number.value, it) } && isUnitCompatible(number.text, fact.unit, fact.displayValue)
+    }
+
+    private val NUMBER_WORDS: Map<String, Int> =
+        (
+            "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen " +
+                "seventeen eighteen nineteen"
+            ).split(" ").withIndex().associate { (value, word) -> word to value } +
+            "twenty thirty forty fifty sixty seventy eighty ninety".split(" ").withIndex()
+                .associate { (index, word) -> word to (index + 2) * 10 }
+
+    private val WORD_BEFORE = Regex("(\\p{L}+)[\\s-]+$")
+
+    private val TIME_UNIT_AFTER = Regex("^[\\s-](hour|day|week|month|year)s?\\b", RegexOption.IGNORE_CASE)
+
+    private val HOURS_PER_UNIT = mapOf("hour" to 1, "day" to 24, "week" to 7 * 24, "month" to 30 * 24, "year" to 365 * 24)
+
+    private val PERIOD_WORDS = setOf("last", "past", "previous")
 
     private val KEYWORD_STOPWORDS = setOf(
         "the", "and", "for", "per", "of", "in", "on", "with", "between", "average", "total", "entries", "entry", "recorded",
@@ -384,13 +446,4 @@ object SentenceCitationValidator {
     private val NUMERIC_DATE_PATTERN = Pattern.compile(
         "\\b(\\d{1,4})[/-](\\d{1,2})[/-](\\d{1,4})\\b",
     )
-
-    private val ALLOWED_ORDINAL_NUMBERS = setOf(
-        BigDecimal("1"),
-        BigDecimal("2"),
-        BigDecimal("7"),
-        BigDecimal("30"),
-        BigDecimal("90"),
-    )
 }
-
