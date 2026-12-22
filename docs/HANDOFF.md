@@ -61,6 +61,13 @@ Found on the way, not fixed here:
 - A question that compares two periods is answered for the first one only. Neither app reads
   `comparison`.
 
+## Merged branches (22 Dec 2026)
+
+`delete-merged-branches.yml` is started by hand on `main`. It lists the branches whose pull request
+went into `main` and that have not changed since. Started with `delete`, it also deletes them.
+"Restore branch" on a pull request brings its branch back. Cannsheet and Poop Schedule have the same
+job.
+
 ## 0.3.5 (22 Dec 2026)
 
 Version 0.3.5 (16) holds the three changes described below: model downloads (#49), the answer
