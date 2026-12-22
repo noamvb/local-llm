@@ -1,5 +1,31 @@
 # Handoff
 
+## Model downloads work again (22 Dec 2026)
+
+On a phone without a model, every Gemma download failed: Google has replaced three of the four
+files in `ModelCatalog.kt` and removed the Snapdragon NPU one, and the links pointed at `main`,
+the newest version. Each link now names the revision that still has the exact file, so the
+pinned size and SHA-256 are unchanged. The speech models were not affected, but their links had
+the same weakness and are pinned too. An installed model is not touched. Not released: the
+version is still 0.3.4 (15).
+
+To move to a newer file, change the revision, the size and the digest together. The newer E2B
+files were tried on 22 December and are not better for these apps, and the newer CPU file does
+not start on LiteRT-LM 0.16.1.
+
+Checked, on a Linux machine:
+
+- `./gradlew testDebugUnitTest assembleDebug lintDebug`: **PASS**; 344 app and 45 client tests,
+  0 lint errors. An init script outside the repository fetched Robolectric's files from a mirror.
+- `bash scripts/localllm_v1_client.sh check-local` and `git diff --check`: **PASS**.
+- The new test fails on the old code.
+- HuggingFace reports the pinned size and SHA-256 for all six links. With the old links, three
+  Gemma files differed and one gave HTTP 404.
+- The default model (`gemma-4-E2B-it-gpu`, 2.01 GB), downloaded in full through its new link, has
+  the pinned SHA-256.
+
+Not checked: a download inside the app on a phone.
+
 ## Questions about the stash (22 Dec 2026)
 
 "What do I have left in my stash?" was refused almost every time. The router gives a question
@@ -81,8 +107,8 @@ Found on the way, not fixed here:
   Cannsheet 1.15.1 puts every count in the value. Poop Schedule's answers about types can still
   be refused.
 - On Hugging Face, three of the four files in `ModelCatalog.kt` have been replaced and the
-  Snapdragon NPU file is gone, so downloading a model again would fail. An installed model
-  is not affected.
+  Snapdragon NPU file is gone, so downloading a model again would fail. Fixed after 0.3.4, see
+  above.
 - Every CI run downloads Robolectric's Android file from Maven Central again, so the HTTP 429
   can come back. Caching `~/.m2/repository/org/robolectric` in the workflows would prevent it.
 

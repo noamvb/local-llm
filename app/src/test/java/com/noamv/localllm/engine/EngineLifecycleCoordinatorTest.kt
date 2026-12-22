@@ -188,6 +188,7 @@ class EngineLifecycleCoordinatorTest {
             id = "test-gpu",
             displayName = "Test GPU",
             repo = "example/test",
+            revision = "test-revision",
             fileName = "test.litertlm",
             sizeBytes = 1,
             sha256 = "0".repeat(64),

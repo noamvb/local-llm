@@ -17,6 +17,6 @@ class SpeechModelCatalogTest {
 
     @Test
     fun buildsExactBaseDownloadUrl() {
-        assertEquals("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin?download=true", SpeechModelCatalog.BASE_EN.url)
+        assertEquals("https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.en.bin?download=true", SpeechModelCatalog.BASE_EN.url)
     }
 }

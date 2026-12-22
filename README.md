@@ -58,8 +58,8 @@ disk state; Android's `dataSync` timeout additionally forces that exact service 
 stop after a two-second app watchdog. A process-monotonic session ID fences any later disk
 settlement from a newly recreated service.
 Loading the installed model is a separate network-free manager/client action.
-The artifact comes from the public, ungated
-[litert-community](https://huggingface.co/litert-community) HuggingFace repositories and
+The artifact comes from a fixed revision of the public, ungated
+[litert-community](https://huggingface.co/litert-community) HuggingFace repositories and is
 verified against a known SHA-256 before it is used. It is stored in internal app storage
 under `files/models`, is excluded from backup, and is removed when the app is uninstalled.
 

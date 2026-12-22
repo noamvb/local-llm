@@ -72,6 +72,7 @@ class ModelStoreTest {
         id = "test-build",
         displayName = "Test build",
         repo = "example/test",
+        revision = "test-revision",
         fileName = "test.litertlm",
         sizeBytes = payload.size.toLong(),
         sha256 = payload.sha256(),
