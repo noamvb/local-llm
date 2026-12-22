@@ -2,6 +2,7 @@ package com.noamv.localllm
 
 import com.noamv.localllm.model.ModelBackend
 import com.noamv.localllm.model.ModelCatalog
+import com.noamv.localllm.speech.SpeechModelCatalog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -92,6 +93,14 @@ class ModelCatalogTest {
             assertEquals("${build.id} digest length", 64, build.sha256.length)
             assertTrue("${build.id} size", build.sizeBytes > 1_000_000_000L)
             assertTrue("${build.id} url", build.url.startsWith("https://huggingface.co/"))
+        }
+    }
+
+    @Test
+    fun `every download names the revision that holds the file`() {
+        (ModelCatalog.all + SpeechModelCatalog.all).forEach { build ->
+            val url = Regex("https://huggingface\\.co/[^/]+/[^/]+/resolve/[0-9a-f]{40}/([^/?]+)\\?download=true").matchEntire(build.url)
+            assertEquals(build.url, build.fileName, url?.groupValues?.get(1))
         }
     }
 

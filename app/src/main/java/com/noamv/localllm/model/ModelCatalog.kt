@@ -21,6 +21,7 @@ interface DownloadableModel {
 /**
  * A downloadable model file.
  *
+ * @param revision       the commit of [repo] that has this file; `main` moves on when a file is replaced
  * @param sha256         the file digest, taken from the HuggingFace LFS object id
  * @param requiresBoard  ro.board.platform value this build requires, null if portable
  */
@@ -28,6 +29,7 @@ data class ModelBuild(
     override val id: String,
     override val displayName: String,
     val repo: String,
+    val revision: String,
     override val fileName: String,
     override val sizeBytes: Long,
     override val sha256: String,
@@ -38,7 +40,7 @@ data class ModelBuild(
      * Direct download URL. These repositories are public and ungated and Gemma 4 is
      * Apache 2.0 licensed, so no HuggingFace token or licence click-through is needed.
      */
-    override val url: String get() = "https://huggingface.co/$repo/resolve/main/$fileName?download=true"
+    override val url: String get() = "https://huggingface.co/$repo/resolve/$revision/$fileName?download=true"
 
     val sizeGb: Double get() = sizeBytes / 1_000_000_000.0
 }
@@ -46,11 +48,14 @@ data class ModelBuild(
 /**
  * The model builds this app knows how to fetch.
  *
- * Digests and sizes were read from the HuggingFace API on 2026-08-18. If a repository
- * republishes a file the download will fail verification rather than silently install a
- * different model, which is the intended behaviour.
+ * Digests and sizes were read from the HuggingFace API on 2026-08-18. Google has replaced or
+ * removed these files since then, so each build names the revision that still has the file. A
+ * file that does not match its digest is never installed: to move to a newer file, change the
+ * revision, the size and the digest together.
  */
 object ModelCatalog {
+
+    private const val E2B_REVISION = "6b78abd019e61a1ca4cbe3b212d2c9ce8ff38a94"
 
     /** Snapdragon 8 Elite, the SoC in the Galaxy Z Fold 7 and S25 family. */
     const val BOARD_SM8750 = "sm8750"
@@ -59,6 +64,7 @@ object ModelCatalog {
         id = "gemma-4-E2B-it-gpu",
         displayName = "Gemma 4 E2B (GPU)",
         repo = "litert-community/gemma-4-E2B-it-litert-lm",
+        revision = E2B_REVISION,
         fileName = "gemma-4-E2B-it-gpu.litertlm",
         sizeBytes = 2_008_432_640L,
         sha256 = "a53a59001894c58e6bdb5b9b227709f91a2e3e556baa7d85acf9c55402ba5cf5",
@@ -69,6 +75,7 @@ object ModelCatalog {
         id = "gemma-4-E2B-it-npu-sm8750",
         displayName = "Gemma 4 E2B (NPU, Snapdragon 8 Elite)",
         repo = "litert-community/gemma-4-E2B-it-litert-lm",
+        revision = E2B_REVISION,
         fileName = "gemma-4-E2B-it_qualcomm_sm8750.litertlm",
         sizeBytes = 3_016_294_400L,
         sha256 = "41dd675fbe735b6029012b5576a5716bac614fd8156de0128db4c9dff3cebd4e",
@@ -80,6 +87,7 @@ object ModelCatalog {
         id = "gemma-4-E2B-it",
         displayName = "Gemma 4 E2B (CPU)",
         repo = "litert-community/gemma-4-E2B-it-litert-lm",
+        revision = E2B_REVISION,
         fileName = "gemma-4-E2B-it.litertlm",
         sizeBytes = 2_588_147_712L,
         sha256 = "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c",
@@ -90,6 +98,7 @@ object ModelCatalog {
         id = "gemma-4-E4B-it-gpu",
         displayName = "Gemma 4 E4B (GPU)",
         repo = "litert-community/gemma-4-E4B-it-litert-lm",
+        revision = "2eee7ac325f20eb8c9ac1d0e972f7c84663062da",
         fileName = "gemma-4-E4B-it-gpu.litertlm",
         sizeBytes = 2_969_059_328L,
         sha256 = "4912bb5a9c30993c51a7711f763212077458529312175df0573a78323a2bb7ff",
