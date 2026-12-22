@@ -10,12 +10,12 @@ the same weakness and are pinned too. An installed model is not touched. Not rel
 version is still 0.3.4 (15).
 
 To move to a newer file, change the revision, the size and the digest together. The newer E2B
-files were tried on 22 December and are not better for these apps, and the newer CPU file does
-not start on LiteRT-LM 0.16.1.
+CPU file was tried on 22 December: its answers were not better, and it does not start on
+LiteRT-LM 0.16.1.
 
 Checked, on a Linux machine:
 
-- `./gradlew testDebugUnitTest assembleDebug lintDebug`: **PASS**; 344 app and 45 client tests,
+- `./gradlew testDebugUnitTest assembleDebug lintDebug`: **PASS**; 352 app and 45 client tests,
   0 lint errors. An init script outside the repository fetched Robolectric's files from a mirror.
 - `bash scripts/localllm_v1_client.sh check-local` and `git diff --check`: **PASS**.
 - The new test fails on the old code.
@@ -25,6 +25,46 @@ Checked, on a Linux machine:
   the pinned SHA-256.
 
 Not checked: a download inside the app on a phone.
+
+## The answer check reads number words (22 Dec 2026)
+
+The answer check knew numbers only as digits, but the model writes most small numbers as words.
+So "You recorded one entry" was refused, and "You had three entries in the Morning" passed when
+the fact said 1. It now reads words as numbers, with these rules:
+
+- A count must stand in a fact's value, denominator or qualifier. The qualifier is new. The
+  prompt shows it, so the model quotes it: "recorded for 3 of 4 entries".
+- A number in a fact's label supports only that name: "Type 4", but not "4 entries" or "Type 3".
+- 1, 2, 7, 30 and 90 no longer pass everywhere. A length of time passes if the facts cover it:
+  "the last thirty days", "three months" for 90 days, "24 hours" for today. After "last", "past"
+  or "previous" any other length is refused, even if a fact happens to have that number.
+- `coveragePercent` supports nothing. It is 100 on most facts, so "100 entries" always passed.
+
+`validate` takes the covered period as a new, optional argument. The contract and the client copy
+are unchanged. Not released: the version is still 0.3.4 (15).
+
+Checked, on a Linux machine:
+
+- `./gradlew testDebugUnitTest assembleDebug lintDebug`: **PASS**; 351 app and 45 client tests,
+  0 lint errors. An init script outside the repository fetched Robolectric's files from a mirror.
+- `bash scripts/localllm_v1_client.sh check-local` and `git diff --check`: **PASS**.
+- The eight new tests fail on the old code.
+- Answers of the pinned CPU model to made-up facts in Poop Schedule's wording: 82 of 84 about
+  yesterday pass (was 59), and 144 of 156 about other periods (was 99). The 68 newly accepted
+  answers were read against their facts, and all are right.
+- None of about 1,150 recorded answers for both apps that passed before is refused now.
+- The same answers with one number made wrong: 17% of the wrong number words still pass (was
+  72%) and 16% of the wrong digits (was 44%), mostly because another fact has that number.
+
+Not checked: anything on a phone.
+
+Found on the way, not fixed here:
+
+- The router knows only a few periods. "Last week", "the last two weeks", "since Monday", "in
+  November" and "last year" are all answered for the last 30 days, and the answer seldom says so.
+- Still refused: a sentence that names no fact, such as "This average is rising", and "This
+  results in a total of 12", because "results in" counts as causal language.
+- The prompt gives no unit, so an average of 7 minutes becomes "an average duration of 7".
 
 ## Questions about the stash (22 Dec 2026)
 
@@ -99,13 +139,9 @@ Found on the way, not fixed here:
 - Cannsheet up to 1.15.0 ignores the period. Every answer gives the numbers of the range its
   Insights screen loaded last, 180 days at first. Cannsheet 1.15.1 answers for the days asked
   about.
-- The answer check does not know number words, so it rejects correct answers such as "You
-  have one recorded bowel movement in the previous day." Reading those words as digits would
-  have let 70 of the 84 answers pass. Telling the model to write digits did not help.
-- The answer check also refuses a number that stands only in a fact's label or qualifier,
-  although the prompt shows both to the model: "Pen, with 5 entries", "Bristol Type 4".
-  Cannsheet 1.15.1 puts every count in the value. Poop Schedule's answers about types can still
-  be refused.
+- The answer check does not know number words, and refuses a number that stands only in a fact's
+  label or qualifier ("Bristol Type 4"). Fixed after 0.3.4, see above. Telling the model to write
+  digits did not help.
 - On Hugging Face, three of the four files in `ModelCatalog.kt` have been replaced and the
   Snapdragon NPU file is gone, so downloading a model again would fail. Fixed after 0.3.4, see
   above.

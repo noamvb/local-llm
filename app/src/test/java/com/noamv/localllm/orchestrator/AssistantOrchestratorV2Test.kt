@@ -735,6 +735,43 @@ class AssistantOrchestratorV2Test {
         assertTrue(prompts.last().contains("Period: LastDays(days=30)"))
     }
 
+    @Test
+    fun testAnAnswerAboutAnotherPeriodThanTheFactsIsRefused() = runTest {
+        val statuses = listOf("last 30 days", "last two weeks").map { period ->
+            val orchestrator = AssistantOrchestratorV2(
+                engine = FakeOrchestratorEngine("In the $period you had two entries in the Morning."),
+                historyRepository = historyRepository,
+                accessPolicy = accessPolicy,
+                residencyCoordinator = residencyCoordinator,
+                factProviderQuery = { source, query ->
+                    assertEquals(QueryPeriod.LastDays(30), query.period)
+                    ProviderFactsResult(
+                        sourceApp = source,
+                        facts = listOf(
+                            FactEvidence(
+                                factId = "f1",
+                                sourceApp = source,
+                                sourceContractVersion = 2,
+                                metricId = MetricId.POOP_TIME_BAND_COUNTS.wireName,
+                                displayLabel = "Entries in Morning",
+                                displayValue = "2",
+                                timezone = "UTC",
+                                asOfTime = 1000L,
+                                sourceRevision = "rev-1",
+                            ),
+                        ),
+                        revision = "rev-1",
+                        asOfTime = 1000L,
+                        timezone = "UTC",
+                    )
+                },
+            )
+            orchestrator.executeTurn(yesterdayRequest.copy(requestId = "req-$period", question = "How many times did I go this month?")) {}.status
+        }
+
+        assertEquals(listOf(AssistantTerminalStatus.VALIDATED, AssistantTerminalStatus.FAILED_VALIDATION), statuses)
+    }
+
     private suspend fun periodForYesterdayAt(now: String): QueryPeriod {
         val orchestrator = AssistantOrchestratorV2(
             engine = fakeEngine,
