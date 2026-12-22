@@ -1,5 +1,25 @@
 # Handoff
 
+## Conversations by app, and 0.3.3 (22 Dec 2026)
+
+0.3.2 kept only the newest turn of a conversation, and one thread ID meant one
+conversation for all apps. Cannsheet and Poop Schedule used the same ID for their daily
+summaries, so each deleted the other's. Fixed in #39 with a database migration; the
+reasons are in `docs/DECISIONS.md`. #40 raised the version to 0.3.3 (14). The release
+also contains the Compose update from #38.
+
+Checked:
+
+- All unit tests and lint, locally and in CI on `216cca5`.
+- The migration, with a database written by the real 0.3.2 code. All 66 pages of
+  conversations read the same before and after, and the integrity check passed.
+- The [public APK](https://github.com/noamvb/local-llm/releases/tag/v0.3.3): checksum,
+  package, version code 14 and the same signer as 0.3.2.
+- Installed over 0.3.2 on the owner's phone with adb. The installed file is the public one,
+  app ID, data directory and first-install time are unchanged, and there was no crash.
+
+Not checked: an answer written by the model on the phone with 0.3.3.
+
 ## Answer checker and queued assistant expiry (22 Oct 2026)
 
 Based on `origin/main` `369f65d` (0.3.1). The answer checker now cites numberless
