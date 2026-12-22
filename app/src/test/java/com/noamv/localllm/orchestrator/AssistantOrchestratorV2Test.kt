@@ -7,6 +7,7 @@ import com.noamv.localllm.contract.v2.*
 import com.noamv.localllm.engine.EngineTimings
 import com.noamv.localllm.engine.LlmEngine
 import com.noamv.localllm.engine.ModelResidencyCoordinator
+import com.noamv.localllm.engine.PromptBuilder
 import com.noamv.localllm.engine.StructurePrompt
 import com.noamv.localllm.history.AssistantHistoryRepository
 import com.noamv.localllm.history.FakeAssistantHistoryDao
@@ -20,6 +21,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -671,6 +673,66 @@ class AssistantOrchestratorV2Test {
         assertEquals(listOf("the previous day"), labels)
         val page = historyRepository.getHistoryPage(HistoryQuery(threadId = "thread-yesterday"), clientFilter = "com.example.poopschedule")
         assertEquals("ExplicitDates(start=2026-12-21, end=2026-12-21)", page.turns.single().period)
+    }
+
+    @Test
+    fun testOnlyTheStashAloneIsAnsweredWithoutAPeriod() = runTest {
+        val prompts = mutableListOf<String>()
+        val recordingEngine = object : LlmEngine by fakeEngine {
+            override fun generate(request: InsightRequest): Flow<String> {
+                prompts.add(PromptBuilder.userMessage(request))
+                return fakeEngine.generate(request)
+            }
+        }
+        val orchestrator = AssistantOrchestratorV2(
+            engine = recordingEngine,
+            historyRepository = historyRepository,
+            accessPolicy = accessPolicy,
+            residencyCoordinator = residencyCoordinator,
+            factProviderQuery = { source, _ ->
+                ProviderFactsResult(
+                    sourceApp = source,
+                    facts = listOf(
+                        FactEvidence(
+                            factId = "f1",
+                            sourceApp = source,
+                            sourceContractVersion = 2,
+                            metricId = MetricId.CANNSHEET_INVENTORY_REMAINING.wireName,
+                            displayLabel = "Products currently open",
+                            displayValue = "28 (32 unopened)",
+                            timezone = "UTC",
+                            asOfTime = 1000L,
+                            sourceRevision = "rev-1",
+                        ),
+                    ),
+                    revision = "rev-1",
+                    asOfTime = 1000L,
+                    timezone = "UTC",
+                )
+            },
+        )
+
+        suspend fun savedPeriod(question: String): String? {
+            val request = AssistantTurnRequest(
+                requestId = "req-$question",
+                threadId = "thread-$question",
+                initiatingClient = "com.example.cannsheet",
+                question = question,
+                defaultSource = AppSource.CANNSHEET,
+            )
+            orchestrator.executeTurn(request) {}
+            val page = historyRepository.getHistoryPage(HistoryQuery(threadId = request.threadId), clientFilter = request.initiatingClient)
+            return page.turns.single().period
+        }
+
+        assertNull(savedPeriod("What do I have left in my stash?"))
+        assertFalse(prompts.last().contains("Period:"))
+        // The stash is counted now, so the answer must not present it as yesterday's.
+        assertNull(savedPeriod("What did I have left in my stash yesterday?"))
+        assertFalse(prompts.last().contains("Period:"))
+        // The amount spent still needs its period.
+        assertEquals("LastDays(days=30)", savedPeriod("How much did I spend, and what is left in my stash?"))
+        assertTrue(prompts.last().contains("Period: LastDays(days=30)"))
     }
 
     private suspend fun periodForYesterdayAt(now: String): QueryPeriod {
