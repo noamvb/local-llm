@@ -65,13 +65,13 @@ class AssistantHistoryRepositoryTest {
         )
 
         assertEquals(1L, historyId)
-        val thread = fakeDao.getThreadById("thread-100")
+        val thread = fakeDao.getThreadById("com.example.cannsheet", "thread-100")
         assertNotNull(thread)
         assertEquals("How much did I spend on OG Kush?", thread?.title)
         assertEquals("com.example.cannsheet", thread?.initiatingClient)
         assertEquals(1, thread?.turnCount)
 
-        val turns = fakeDao.getTurnsForThread("thread-100")
+        val turns = fakeDao.getTurnsForThread("com.example.cannsheet", "thread-100")
         assertEquals(1, turns.size)
         assertEquals("turn-200", turns[0].turnId)
         assertEquals("VALIDATED", turns[0].terminalStatus)
@@ -117,14 +117,14 @@ class AssistantHistoryRepositoryTest {
             timestamp = 2000L,
         )
 
-        val thread = fakeDao.getThreadById("thread-multi")
+        val thread = fakeDao.getThreadById("com.example.cannsheet", "thread-multi")
         assertNotNull(thread)
         assertEquals("Question 1", thread?.title)
         assertEquals(2, thread?.turnCount)
         assertEquals(1000L, thread?.createdAt)
         assertEquals(2000L, thread?.updatedAt)
 
-        val turns = fakeDao.getTurnsForThread("thread-multi")
+        val turns = fakeDao.getTurnsForThread("com.example.cannsheet", "thread-multi")
         assertEquals(2, turns.size)
     }
 
@@ -148,7 +148,7 @@ class AssistantHistoryRepositoryTest {
             modelVersion = "gemma-4-E2B-it",
         )
 
-        val page = repository.getHistoryPage(HistoryQuery(threadId = "thread-specific"))
+        val page = repository.getHistoryPage(HistoryQuery(threadId = "thread-specific"), clientFilter = "com.example.poopschedule")
         assertEquals(1, page.threads.size)
         assertEquals("thread-specific", page.threads[0].threadId)
         assertEquals(1, page.turns.size)
@@ -212,12 +212,15 @@ class AssistantHistoryRepositoryTest {
         assertEquals(2, page2.threads.size)
         assertFalse(page2.hasMore)
 
-        // Test unfiltered (all threads)
-        val allPage = repository.getHistoryPage(
+        // The other client's list holds only its own threads
+        val poopPage = repository.getHistoryPage(
             query = HistoryQuery(limit = 10),
-            clientFilter = null,
+            clientFilter = "com.example.poopschedule",
         )
-        assertEquals(8, allPage.threads.size)
+        assertEquals(
+            listOf("poop-thread-3", "poop-thread-2", "poop-thread-1"),
+            poopPage.threads.map { it.threadId },
+        )
     }
 
     @Test
@@ -240,10 +243,10 @@ class AssistantHistoryRepositoryTest {
             modelVersion = "gemma-4-E2B-it",
         )
 
-        val deleted = repository.deleteThread("thread-to-delete")
+        val deleted = repository.deleteThread("com.example.cannsheet", "thread-to-delete")
         assertTrue(deleted)
-        assertEquals(null, fakeDao.getThreadById("thread-to-delete"))
-        assertEquals(0, fakeDao.getTurnsForThread("thread-to-delete").size)
+        assertEquals(null, fakeDao.getThreadById("com.example.cannsheet", "thread-to-delete"))
+        assertEquals(0, fakeDao.getTurnsForThread("com.example.cannsheet", "thread-to-delete").size)
     }
 
     @Test
@@ -322,9 +325,10 @@ class AssistantHistoryRepositoryTest {
 
         val cleared = repository.clearAllHistory()
         assertEquals(2, cleared)
-        val allPage = repository.getHistoryPage(HistoryQuery(limit = 10), clientFilter = null)
+        val allPage = repository.getHistoryPage(HistoryQuery(limit = 10), clientFilter = "com.example.cannsheet")
         assertEquals(0, allPage.threads.size)
         assertEquals(0, allPage.turns.size)
+        assertTrue(repository.getAutomaticInsightsFeed().isEmpty())
     }
 
     @Test
@@ -341,12 +345,12 @@ class AssistantHistoryRepositoryTest {
 
 /** In-memory fake DAO for repository unit testing. */
 class FakeAssistantHistoryDao : AssistantHistoryDao {
-    private val threads = mutableMapOf<String, ConversationThreadEntity>()
+    private val threads = mutableMapOf<Pair<String, String>, ConversationThreadEntity>()
     private val turns = mutableListOf<AssistantTurnEntity>()
     private var nextHistoryId = 1L
 
     override suspend fun insertOrUpdateThread(thread: ConversationThreadEntity) {
-        threads[thread.threadId] = thread
+        threads[thread.initiatingClient to thread.threadId] = thread
     }
 
     override suspend fun insertTurn(turn: AssistantTurnEntity): Long {
@@ -354,13 +358,6 @@ class FakeAssistantHistoryDao : AssistantHistoryDao {
         turns.add(turn.copy(historyId = id))
         return id
     }
-
-    override suspend fun getAllThreadsPaged(limit: Int, offset: Int): List<ConversationThreadEntity> =
-        threads.values
-            .filter { !it.isAutomaticFeed }
-            .sortedByDescending { it.updatedAt }
-            .drop(offset)
-            .take(limit)
 
     override suspend fun getThreadsForClientPaged(
         clientPackage: String,
@@ -373,26 +370,26 @@ class FakeAssistantHistoryDao : AssistantHistoryDao {
             .drop(offset)
             .take(limit)
 
-    override suspend fun getThreadById(threadId: String): ConversationThreadEntity? =
-        threads[threadId]
+    override suspend fun getThreadById(clientPackage: String, threadId: String): ConversationThreadEntity? =
+        threads[clientPackage to threadId]
 
-    override suspend fun getTurnsForThread(threadId: String): List<AssistantTurnEntity> =
-        turns.filter { it.threadId == threadId }.sortedBy { it.timestamp }
+    override suspend fun getTurnsForThread(clientPackage: String, threadId: String): List<AssistantTurnEntity> =
+        turns.filter { it.initiatingClient == clientPackage && it.threadId == threadId }.sortedBy { it.timestamp }
 
     override suspend fun getAutomaticInsightsPaged(limit: Int, offset: Int): List<AssistantTurnEntity> =
         turns.filter { it.isAutomaticFeed }.sortedByDescending { it.timestamp }.drop(offset).take(limit)
 
-    override suspend fun deleteThread(threadId: String): Int {
-        val removed = threads.remove(threadId)
-        turns.removeAll { it.threadId == threadId }
+    override suspend fun deleteThread(clientPackage: String, threadId: String): Int {
+        val removed = threads.remove(clientPackage to threadId)
+        turns.removeAll { it.initiatingClient == clientPackage && it.threadId == threadId }
         return if (removed != null) 1 else 0
     }
 
     override suspend fun clearAllInteractiveHistory(): Int {
         val count = threads.values.count { !it.isAutomaticFeed }
-        val threadIdsToRemove = threads.values.filter { !it.isAutomaticFeed }.map { it.threadId }.toSet()
-        threads.keys.removeAll(threadIdsToRemove)
-        turns.removeAll { it.threadId in threadIdsToRemove }
+        val keysToRemove = threads.filterValues { !it.isAutomaticFeed }.keys.toSet()
+        threads.keys.removeAll(keysToRemove)
+        turns.removeAll { (it.initiatingClient to it.threadId) in keysToRemove }
         return count
     }
 

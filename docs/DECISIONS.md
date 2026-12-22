@@ -2,6 +2,17 @@
 
 Durable choices and the evidence behind them. Newest first.
 
+## 2026-12-22 — A conversation belongs to one client, and a new turn keeps the earlier ones
+
+**Decision.** A history thread is identified by the initiating client and the thread ID
+together, and every read of one thread names the client. Adding a turn updates the thread row
+in place and never deletes earlier turns.
+
+**Why.** Clients choose thread IDs, and Cannsheet and Poop Schedule both used
+`daily_highlight_<date>`, so whichever ran later replaced the other's thread and summary.
+Separately, saving the thread with `REPLACE` deleted the old row first, and the cascading
+foreign key erased every earlier turn of the conversation.
+
 ## 2026-08-23 — A private foreground service owns explicit model transfer
 
 **Decision.** Only a visible owner action in LocalLLM starts model acquisition. That tap

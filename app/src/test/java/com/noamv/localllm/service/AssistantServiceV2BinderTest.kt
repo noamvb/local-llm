@@ -157,7 +157,7 @@ class AssistantServiceV2BinderTest {
         binder.cancelTurn("req-cancel-1")
 
         // Turn must not write a VALIDATED history row
-        val turns = fakeDao.getTurnsForThread(request.threadId)
+        val turns = fakeDao.getTurnsForThread(callerPackage, request.threadId)
         assertFalse(turns.any { it.terminalStatus == "VALIDATED" })
     }
 

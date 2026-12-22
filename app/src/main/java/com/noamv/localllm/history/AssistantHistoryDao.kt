@@ -5,11 +5,13 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Upsert
 
 @Dao
 interface AssistantHistoryDao {
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // Not REPLACE: it deletes the old row first, which cascades to the thread's turns.
+    @Upsert
     suspend fun insertOrUpdateThread(thread: ConversationThreadEntity)
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
@@ -23,16 +25,6 @@ interface AssistantHistoryDao {
         insertOrUpdateThread(thread)
         return insertTurn(turn)
     }
-
-    @Query(
-        """
-        SELECT * FROM conversation_threads
-        WHERE isAutomaticFeed = 0
-        ORDER BY updatedAt DESC
-        LIMIT :limit OFFSET :offset
-        """,
-    )
-    suspend fun getAllThreadsPaged(limit: Int, offset: Int): List<ConversationThreadEntity>
 
     @Query(
         """
@@ -51,20 +43,20 @@ interface AssistantHistoryDao {
     @Query(
         """
         SELECT * FROM conversation_threads
-        WHERE threadId = :threadId
+        WHERE initiatingClient = :clientPackage AND threadId = :threadId
         LIMIT 1
         """,
     )
-    suspend fun getThreadById(threadId: String): ConversationThreadEntity?
+    suspend fun getThreadById(clientPackage: String, threadId: String): ConversationThreadEntity?
 
     @Query(
         """
         SELECT * FROM assistant_turns
-        WHERE threadId = :threadId
+        WHERE initiatingClient = :clientPackage AND threadId = :threadId
         ORDER BY timestamp ASC
         """,
     )
-    suspend fun getTurnsForThread(threadId: String): List<AssistantTurnEntity>
+    suspend fun getTurnsForThread(clientPackage: String, threadId: String): List<AssistantTurnEntity>
 
     @Query(
         """
@@ -79,10 +71,10 @@ interface AssistantHistoryDao {
     @Query(
         """
         DELETE FROM conversation_threads
-        WHERE threadId = :threadId
+        WHERE initiatingClient = :clientPackage AND threadId = :threadId
         """,
     )
-    suspend fun deleteThread(threadId: String): Int
+    suspend fun deleteThread(clientPackage: String, threadId: String): Int
 
     @Query("DELETE FROM conversation_threads WHERE isAutomaticFeed = 0")
     suspend fun clearAllInteractiveHistory(): Int

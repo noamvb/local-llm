@@ -164,7 +164,10 @@ internal class AssistantOrchestratorV2(
                 }
 
                 // Read conversation history if thread has prior turns
-                val priorHistoryPage = historyRepository.getHistoryPage(HistoryQuery(threadId = request.threadId))
+                val priorHistoryPage = historyRepository.getHistoryPage(
+                    HistoryQuery(threadId = request.threadId),
+                    clientFilter = request.initiatingClient,
+                )
                 val priorTurns = priorHistoryPage.turns.filter { it.status == AssistantTerminalStatus.VALIDATED }
 
                 // Build Prompt & Warm Model
