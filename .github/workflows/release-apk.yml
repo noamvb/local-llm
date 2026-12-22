@@ -136,6 +136,14 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # Kept by android-pr-checks.yml on main. This job only reads it.
+      - name: Restore Robolectric's Android file
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: robolectric-
+
       - name: Unit tests and lint
         run: ./gradlew --no-daemon --no-configuration-cache testDebugUnitTest lintDebug
 

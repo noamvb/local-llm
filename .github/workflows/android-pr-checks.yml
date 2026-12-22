@@ -59,6 +59,15 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # Robolectric downloads this 200 MB file while the tests run, and Maven Central sometimes
+      # refuses GitHub's runners with HTTP 429. A kept file needs no download.
+      - name: Keep Robolectric's Android file
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: robolectric-
+
       - name: Unit tests
         run: ./gradlew --no-daemon testDebugUnitTest
 
