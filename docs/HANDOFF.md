@@ -1,13 +1,13 @@
 # Handoff
 
-## Questions about yesterday, and "every" (22 Dec 2026)
+## Questions about yesterday, "every", and 0.3.4 (22 Dec 2026)
 
 "Yesterday" and "today" both became `LastDays(1)`, which always runs up to today, so a
 question about yesterday was answered for today. "every", "never" and "however" were
 answered for all time, because the router looked for the letters "ever". Yesterday is now
 sent as `ExplicitDates` with the date before today in the phone's time zone, and the words
-are matched whole. The contract, the client copy and the version are unchanged. Not
-released yet: 0.3.3 still has both faults.
+are matched whole. The contract and the client copy are unchanged, so no other app needs an
+update. #42 holds the change and #44 raised the version to 0.3.4 (15).
 
 The prompt calls this period "the previous day" and gives no date. The model repeats a date,
 and the answer check then rejects the answer, because no fact carries that date. History
@@ -17,7 +17,7 @@ A bound service can be frozen while its client is in the background. `InferenceS
 the manifest, `docs/ARCHITECTURE.md` and `docs/DECISIONS.md` said it could not, and are
 corrected.
 
-Checked, on a Linux machine:
+Checked, on a Linux machine and in CI:
 
 - `./gradlew --no-daemon testDebugUnitTest assembleDebug`: **PASS**; 342 app and 45 client
   tests. An init script outside the repository fetched Robolectric's files from a mirror.
@@ -28,8 +28,13 @@ Checked, on a Linux machine:
   one minute after midnight and on days of 23 and 25 hours.
 - The wording, with the pinned CPU model and the real answer check, on 84 answers each: "the
   previous day" passed 59 times, the old `LastDays(days=1)` 56, "yesterday" 43, the date 42.
+- CI on `71bbb50`, the released commit: **PASS** on the second attempt. In the first, Maven
+  Central refused Robolectric's download (HTTP 429), so `AssistantHistoryDatabaseTest` could
+  not start; the other 339 tests passed.
+- The [public APK](https://github.com/noamvb/local-llm/releases/tag/v0.3.4): checksum,
+  package, version code 15, the same signer as 0.3.3, and the new code is in it.
 
-Not checked: anything on a phone.
+Not checked: anything on a phone, including the update from 0.3.3.
 
 Found on the way, not fixed here:
 
@@ -42,6 +47,8 @@ Found on the way, not fixed here:
 - On Hugging Face, three of the four files in `ModelCatalog.kt` have been replaced and the
   Snapdragon NPU file is gone, so downloading a model again would fail. An installed model
   is not affected.
+- Every CI run downloads Robolectric's Android file from Maven Central again, so the HTTP 429
+  can come back. Caching `~/.m2/repository/org/robolectric` in the workflows would prevent it.
 
 ## Conversations by app, and 0.3.3 (22 Dec 2026)
 
