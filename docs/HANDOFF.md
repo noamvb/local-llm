@@ -146,7 +146,8 @@ Found on the way, not fixed here:
   Snapdragon NPU file is gone, so downloading a model again would fail. Fixed after 0.3.4, see
   above.
 - Every CI run downloads Robolectric's Android file from Maven Central again, so the HTTP 429
-  can come back. Caching `~/.m2/repository/org/robolectric` in the workflows would prevent it.
+  can come back. It did, on #50. Fixed after 0.3.4: `android-pr-checks.yml` keeps
+  `~/.m2/repository/org/robolectric` between runs, and `release-apk.yml` reads it.
 
 ## Conversations by app, and 0.3.3 (22 Dec 2026)
 
