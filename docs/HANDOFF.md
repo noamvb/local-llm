@@ -38,12 +38,19 @@ Not checked: anything on a phone, including the update from 0.3.3.
 
 Found on the way, not fixed here:
 
-- Cannsheet still cannot answer for yesterday, nor for today. Whatever period is asked for,
-  it gives the numbers of the range its Insights screen loaded last (180 days at first), and
-  its Assistant screen does not say so. This change makes no difference there.
+- Cannsheet up to 1.15.0 ignores the period. Every answer gives the numbers of the range its
+  Insights screen loaded last, 180 days at first. Cannsheet 1.15.1 answers for the days asked
+  about.
 - The answer check does not know number words, so it rejects correct answers such as "You
   have one recorded bowel movement in the previous day." Reading those words as digits would
   have let 70 of the 84 answers pass. Telling the model to write digits did not help.
+- The answer check also refuses a number that stands only in a fact's label or qualifier,
+  although the prompt shows both to the model: "Pen, with 5 entries", "Bristol Type 4".
+  Cannsheet 1.15.1 puts every count in the value. Poop Schedule's answers about types can still
+  be refused.
+- "What do I have left in my stash?" was refused 5 out of 5 times. The router gives an inventory
+  question the default period of 30 days, the model adds "This information pertains to the last
+  30 days", and no fact supports that sentence.
 - On Hugging Face, three of the four files in `ModelCatalog.kt` have been replaced and the
   Snapdragon NPU file is gone, so downloading a model again would fail. An installed model
   is not affected.
