@@ -416,11 +416,11 @@ class InferenceService : Service() {
      * this app's targetSdk. The client cannot catch it. This service would die mid
      * generation and the client would see only a DeadObjectException.
      *
-     * Promotion is also unnecessary. While a client holds a BIND_AUTO_CREATE binding,
-     * this process is pulled up by that binding for as long as it lasts, so it is neither
-     * frozen nor a near-term low-memory kill candidate for the ten to sixty seconds a
-     * generation takes. A client that needs a stronger guarantee should run its own
-     * foreground service around the request; the binding then propagates that state here.
+     * The binding is no guarantee either. BIND_AUTO_CREATE only makes this process rank at
+     * least as high as the client's. That is enough while the client is on screen, but when
+     * the client is itself in the background, Android can freeze or kill this process in the
+     * middle of a generation. A client that needs a guarantee should run its own foreground
+     * service around the request; the binding then propagates that state here.
      *
      * See docs/DECISIONS.md.
      */

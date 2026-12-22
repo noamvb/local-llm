@@ -77,9 +77,10 @@
           be denied whenever the calling client is itself in the background, because the
           system evaluates the binding client's eligibility, and the resulting
           ForegroundServiceStartNotAllowedException lands in this process where the client
-          cannot catch it. The BIND_AUTO_CREATE binding already keeps this process alive
-          for the duration. A client needing a stronger guarantee runs its own foreground
-          service around the request and the state propagates over the binding.
+          cannot catch it. The BIND_AUTO_CREATE binding only makes this process rank at
+          least as high as its client, so it can still be frozen or killed while the client
+          is in the background. A client needing a guarantee runs its own foreground service
+          around the request and the state propagates over the binding.
         -->
         <service
             android:name=".service.InferenceService"

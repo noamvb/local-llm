@@ -1,5 +1,48 @@
 # Handoff
 
+## Questions about yesterday, and "every" (22 Dec 2026)
+
+"Yesterday" and "today" both became `LastDays(1)`, which always runs up to today, so a
+question about yesterday was answered for today. "every", "never" and "however" were
+answered for all time, because the router looked for the letters "ever". Yesterday is now
+sent as `ExplicitDates` with the date before today in the phone's time zone, and the words
+are matched whole. The contract, the client copy and the version are unchanged. Not
+released yet: 0.3.3 still has both faults.
+
+The prompt calls this period "the previous day" and gives no date. The model repeats a date,
+and the answer check then rejects the answer, because no fact carries that date. History
+stores the date, and Poop Schedule shows it.
+
+A bound service can be frozen while its client is in the background. `InferenceService.kt`,
+the manifest, `docs/ARCHITECTURE.md` and `docs/DECISIONS.md` said it could not, and are
+corrected.
+
+Checked, on a Linux machine:
+
+- `./gradlew --no-daemon testDebugUnitTest assembleDebug`: **PASS**; 342 app and 45 client
+  tests. An init script outside the repository fetched Robolectric's files from a mirror.
+- `./gradlew --no-daemon lintDebug`: **PASS**; 0 errors, and no new warning from this change.
+- `bash scripts/localllm_v1_client.sh check-local` and `git diff --check`: **PASS**.
+- The nine new tests all fail on the old code.
+- Poop Schedule's own `PoopFactsCalculator`, given the new query, counts yesterday only, also
+  one minute after midnight and on days of 23 and 25 hours.
+- The wording, with the pinned CPU model and the real answer check, on 84 answers each: "the
+  previous day" passed 59 times, the old `LastDays(days=1)` 56, "yesterday" 43, the date 42.
+
+Not checked: anything on a phone.
+
+Found on the way, not fixed here:
+
+- Cannsheet still cannot answer for yesterday, nor for today. Whatever period is asked for,
+  it gives the numbers of the range its Insights screen loaded last (180 days at first), and
+  its Assistant screen does not say so. This change makes no difference there.
+- The answer check does not know number words, so it rejects correct answers such as "You
+  have one recorded bowel movement in the previous day." Reading those words as digits would
+  have let 70 of the 84 answers pass. Telling the model to write digits did not help.
+- On Hugging Face, three of the four files in `ModelCatalog.kt` have been replaced and the
+  Snapdragon NPU file is gone, so downloading a model again would fail. An installed model
+  is not affected.
+
 ## Conversations by app, and 0.3.3 (22 Dec 2026)
 
 0.3.2 kept only the newest turn of a conversation, and one thread ID meant one

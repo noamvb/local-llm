@@ -23,6 +23,10 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.util.TimeZone
 
 class AssistantOrchestratorV2Test {
 
@@ -587,6 +591,115 @@ class AssistantOrchestratorV2Test {
         assertFalse(prompts[1].contains("Previous Conversation Context"))
         assertTrue(prompts[2].contains("How much did I spend on OG Kush?"))
     }
+
+    @Test
+    fun testYesterdayIsTheDateBeforeTodayOnThisPhone() = runTest {
+        // One minute into the new year, then an evening when it is already the next day in UTC.
+        assertEquals(onlyDate("2026-12-31"), periodForYesterdayAt("2027-01-01T00:01-05:00[America/Toronto]"))
+        assertEquals(onlyDate("2026-12-20"), periodForYesterdayAt("2026-12-21T20:30-05:00[America/Toronto]"))
+    }
+
+    @Test
+    fun testYesterdayIsRightAcrossAClockChange() = runTest {
+        // 1 November has 25 hours and 8 March has 23, so going back 24 hours gives the wrong date both times.
+        assertEquals(onlyDate("2026-10-31"), periodForYesterdayAt("2026-11-01T23:30-05:00[America/Toronto]"))
+        assertEquals(onlyDate("2026-03-08"), periodForYesterdayAt("2026-03-09T00:30-04:00[America/Toronto]"))
+    }
+
+    @Test
+    fun testYesterdayFollowsThePhoneToAnotherTimeZone() = runTest {
+        val orchestrator = AssistantOrchestratorV2(
+            engine = fakeEngine,
+            historyRepository = historyRepository,
+            accessPolicy = accessPolicy,
+            residencyCoordinator = residencyCoordinator,
+            factProviderQuery = recordPeriod,
+        )
+        val phoneZone = TimeZone.getDefault()
+        try {
+            // These two are 25 hours apart, so they never share a date.
+            for (zone in listOf("Pacific/Kiritimati", "Pacific/Pago_Pago")) {
+                TimeZone.setDefault(TimeZone.getTimeZone(zone))
+                orchestrator.executeTurn(yesterdayRequest) {}
+                assertEquals(onlyDate(LocalDate.now(ZoneId.of(zone)).minusDays(1).toString()), askedPeriods.last())
+            }
+        } finally {
+            TimeZone.setDefault(phoneZone)
+        }
+    }
+
+    @Test
+    fun testTheModelGetsNoDateForYesterdayAndHistoryKeepsIt() = runTest {
+        val labels = mutableListOf<String?>()
+        val recordingEngine = object : LlmEngine by fakeEngine {
+            override fun generate(request: InsightRequest): Flow<String> {
+                labels.add(request.period?.label)
+                return fakeEngine.generate(request)
+            }
+        }
+        val orchestrator = AssistantOrchestratorV2(
+            engine = recordingEngine,
+            historyRepository = historyRepository,
+            accessPolicy = accessPolicy,
+            residencyCoordinator = residencyCoordinator,
+            factProviderQuery = { source, _ ->
+                ProviderFactsResult(
+                    sourceApp = source,
+                    facts = listOf(
+                        FactEvidence(
+                            factId = "f1",
+                            sourceApp = source,
+                            sourceContractVersion = 2,
+                            metricId = MetricId.POOP_ENTRY_COUNT.wireName,
+                            displayLabel = "Total entries recorded",
+                            displayValue = "3",
+                            timezone = "UTC",
+                            asOfTime = 1000L,
+                            sourceRevision = "rev-1",
+                        ),
+                    ),
+                    revision = "rev-1",
+                    asOfTime = 1000L,
+                    timezone = "UTC",
+                )
+            },
+            now = { ZonedDateTime.parse("2026-12-22T09:00-05:00[America/Toronto]") },
+        )
+
+        orchestrator.executeTurn(yesterdayRequest) {}
+
+        assertEquals(listOf("the previous day"), labels)
+        val page = historyRepository.getHistoryPage(HistoryQuery(threadId = "thread-yesterday"), clientFilter = "com.example.poopschedule")
+        assertEquals("ExplicitDates(start=2026-12-21, end=2026-12-21)", page.turns.single().period)
+    }
+
+    private suspend fun periodForYesterdayAt(now: String): QueryPeriod {
+        val orchestrator = AssistantOrchestratorV2(
+            engine = fakeEngine,
+            historyRepository = historyRepository,
+            accessPolicy = accessPolicy,
+            residencyCoordinator = residencyCoordinator,
+            factProviderQuery = recordPeriod,
+            now = { ZonedDateTime.parse(now) },
+        )
+        orchestrator.executeTurn(yesterdayRequest) {}
+        return askedPeriods.last()
+    }
+
+    private fun onlyDate(date: String): QueryPeriod = QueryPeriod.ExplicitDates(date, date)
+
+    private val askedPeriods = mutableListOf<QueryPeriod>()
+    private val recordPeriod: suspend (AppSource, AggregateQuery) -> ProviderFactsResult = { source, query ->
+        askedPeriods += query.period
+        ProviderFactsResult(sourceApp = source, revision = "rev-1", asOfTime = 2000L, timezone = "UTC")
+    }
+    private val yesterdayRequest = AssistantTurnRequest(
+        requestId = "req-yesterday",
+        threadId = "thread-yesterday",
+        initiatingClient = "com.example.poopschedule",
+        question = "How many times did I go yesterday?",
+        defaultSource = AppSource.POOP_SCHEDULE,
+    )
 
     @Test
     fun testResidencyUnderSimulatedMemoryPressure() = runTest {

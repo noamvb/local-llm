@@ -474,8 +474,8 @@ request. The `foregroundServiceType`, the `<property>` subtype and both
 `FOREGROUND_SERVICE*` permissions are removed.
 
 **Why.** The original design promoted the service for the duration of generation so a long
-request would survive. That is not merely unnecessary, it is a crash waiting for the first
-background-initiated request.
+request would survive. That works only while the client is on screen, when it is not needed,
+and it is a crash waiting for the first background-initiated request.
 
 An app targeting API 31+ may not start a foreground service from the background. For a
 bound service the system does not evaluate *this* app's state; it walks the binding clients
@@ -491,9 +491,13 @@ observe only `onServiceDisconnected` and a `DeadObjectException` — a symptom t
 nothing like the cause. Android would also post its own "restricted" notification, so the
 owner gets system noise instead of a result.
 
-Promotion was never needed. While a client holds a `BIND_AUTO_CREATE` binding this process
-is pulled up by that binding, so it is neither frozen nor a near-term low-memory kill
-candidate for the ten to sixty seconds a generation takes.
+**Corrected (2026-12-22): a bound process can be frozen.** This entry used to say that
+promotion was never needed, because a `BIND_AUTO_CREATE` binding kept this process from being
+frozen or killed. The binding only makes it rank at least as high as its client. That is
+enough while the client is on screen. When the client is itself in the background, Android
+can freeze or kill this process in the middle of a generation. The phone's own log showed it
+frozen for about a minute during a background summary, which finished afterwards. The
+decision stands, because that is also when promotion would be denied.
 
 **Consequences.**
 

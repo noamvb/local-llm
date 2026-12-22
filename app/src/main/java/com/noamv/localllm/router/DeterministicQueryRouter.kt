@@ -12,6 +12,7 @@ import com.noamv.localllm.contract.v2.QueryGrouping
 import com.noamv.localllm.contract.v2.QueryPeriod
 import com.noamv.localllm.contract.v2.QueryResultMode
 import com.noamv.localllm.contract.v2.RouterDecision
+import java.time.LocalDate
 import java.util.Locale
 import java.util.regex.Pattern
 
@@ -51,13 +52,25 @@ object DeterministicQueryRouter {
         Pattern.CASE_INSENSITIVE,
     )
 
+    // Whole words only: "every", "never" and "however" all contain "ever".
+    private val ALL_TIME_PATTERN = Pattern.compile(
+        "\\b(all time|ever|overall)\\b",
+        Pattern.CASE_INSENSITIVE,
+    )
+
+    // The "s" is for "today's" typed without its apostrophe.
+    private val TODAY_PATTERN = Pattern.compile("\\btodays?\\b", Pattern.CASE_INSENSITIVE)
+    private val YESTERDAY_PATTERN = Pattern.compile("\\byesterdays?\\b", Pattern.CASE_INSENSITIVE)
+
     private val BRISTOL_TYPE_FILTER_PATTERN = Pattern.compile(
         "\\b(?:type|bristol)\\s*([1-7])\\b",
         Pattern.CASE_INSENSITIVE,
     )
 
+    /** @param today the date on the phone, in the phone's own time zone */
     fun route(
         question: String,
+        today: LocalDate,
         defaultSource: AppSource = AppSource.CANNSHEET,
         allowCrossApp: Boolean = false,
         maxSourcesAllowed: Int = if (allowCrossApp) 2 else 1,
@@ -114,10 +127,14 @@ object DeterministicQueryRouter {
         val dateMatcher = EXPLICIT_DATE_RANGE_PATTERN.matcher(lower)
         if (dateMatcher.find()) {
             period = QueryPeriod.ExplicitDates(dateMatcher.group(1)!!, dateMatcher.group(2)!!)
-        } else if (lower.contains("all time") || lower.contains("ever") || lower.contains("overall")) {
+        } else if (ALL_TIME_PATTERN.matcher(lower).find()) {
             period = QueryPeriod.AllTime
-        } else if (lower.contains("today") || lower.contains("yesterday") || lower.contains("24 hour")) {
+        } else if (TODAY_PATTERN.matcher(lower).find() || lower.contains("24 hour")) {
             period = QueryPeriod.LastDays(1)
+        } else if (YESTERDAY_PATTERN.matcher(lower).find()) {
+            // LastDays always runs up to today, so yesterday is given as a date. Both ends count.
+            val yesterday = today.minusDays(1).toString()
+            period = QueryPeriod.ExplicitDates(yesterday, yesterday)
         } else if (lower.contains("this week") || lower.contains("last 7 days") || lower.contains("past 7 days") || lower.contains("past week")) {
             period = QueryPeriod.LastDays(7)
         } else if (lower.contains("90 days") || lower.contains("3 months") || lower.contains("quarter")) {

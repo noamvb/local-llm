@@ -147,10 +147,10 @@ Generation is **not** wrapped in a foreground service. Promoting the bound infer
 service is denied whenever the calling
 client is itself in the background, because the system evaluates the *binding client's*
 eligibility and then throws `ForegroundServiceStartNotAllowedException` into *this*
-process, where the client cannot catch it. The `BIND_AUTO_CREATE` binding already keeps
-this process alive for the duration of a request. A client that wants a stronger guarantee
-runs its own foreground service around the call, and that state propagates over the
-binding.
+process, where the client cannot catch it. The `BIND_AUTO_CREATE` binding only makes this
+process rank at least as high as its client, so while the client is in the background Android
+can freeze or kill it in the middle of a request. A client that wants a guarantee runs its
+own foreground service around the call, and that state propagates over the binding.
 
 Model transfer is different: it begins only from the owner's visible LocalLLM action, uses
 a separate non-exported `foregroundServiceType="dataSync"` service, and stops immediately
