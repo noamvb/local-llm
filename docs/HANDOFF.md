@@ -1,13 +1,33 @@
 # Handoff
 
+## 0.3.5 (22 Dec 2026)
+
+Version 0.3.5 (16) holds the three changes described below: model downloads (#49), the answer
+check (#48) and questions about the stash (#47). #50 raised the version. The contract and the
+client copy are unchanged, so no other app needs an update.
+
+Checked:
+
+- CI on `2236047`, the released commit: **PASS** on the second attempt; 352 app and 45 client
+  tests, lint and the debug build.
+- The [public APK](https://github.com/noamvb/local-llm/releases/tag/v0.3.5): checksum, package,
+  version code 16, the same signer as 0.3.4, and the new code and links are in it.
+
+Not checked: anything on a phone, including the update from 0.3.4.
+
+The first runs for #50 and for `2236047` failed, because Maven Central refused Robolectric's
+download with HTTP 429, as it did for 0.3.4. Since #51 the workflows keep that file once a run has
+downloaded it. GitHub deletes a cache that nothing has used for seven days, so the first run on
+`main` after a longer pause can fail the same way.
+
 ## Model downloads work again (22 Dec 2026)
 
 On a phone without a model, every Gemma download failed: Google has replaced three of the four
 files in `ModelCatalog.kt` and removed the Snapdragon NPU one, and the links pointed at `main`,
 the newest version. Each link now names the revision that still has the exact file, so the
 pinned size and SHA-256 are unchanged. The speech models were not affected, but their links had
-the same weakness and are pinned too. An installed model is not touched. Not released: the
-version is still 0.3.4 (15).
+the same weakness and are pinned too. An installed model is not touched. Released
+as 0.3.5 (16).
 
 To move to a newer file, change the revision, the size and the digest together. The newer E2B
 CPU file was tried on 22 December: its answers were not better, and it does not start on
@@ -41,7 +61,7 @@ the fact said 1. It now reads words as numbers, with these rules:
 - `coveragePercent` supports nothing. It is 100 on most facts, so "100 entries" always passed.
 
 `validate` takes the covered period as a new, optional argument. The contract and the client copy
-are unchanged. Not released: the version is still 0.3.4 (15).
+are unchanged. Released as 0.3.5 (16).
 
 Checked, on a Linux machine:
 
@@ -74,8 +94,8 @@ days", and no fact supports that sentence. But Cannsheet counts the stash as it 
 question that asks only for the stash has no period any more, in the prompt or in history.
 That holds for every time it names: "What did I have left in my stash yesterday?" was answered
 with today's stash as if it were yesterday's. A question that also asks for something else
-keeps its period. The contract and the client copy are unchanged. Not released: the version is
-still 0.3.4 (15).
+keeps its period. The contract and the client copy are unchanged. Released as
+0.3.5 (16).
 
 Checked, on a Linux machine:
 
@@ -140,13 +160,13 @@ Found on the way, not fixed here:
   Insights screen loaded last, 180 days at first. Cannsheet 1.15.1 answers for the days asked
   about.
 - The answer check does not know number words, and refuses a number that stands only in a fact's
-  label or qualifier ("Bristol Type 4"). Fixed after 0.3.4, see above. Telling the model to write
+  label or qualifier ("Bristol Type 4"). Fixed in 0.3.5, see above. Telling the model to write
   digits did not help.
 - On Hugging Face, three of the four files in `ModelCatalog.kt` have been replaced and the
-  Snapdragon NPU file is gone, so downloading a model again would fail. Fixed after 0.3.4, see
+  Snapdragon NPU file is gone, so downloading a model again would fail. Fixed in 0.3.5, see
   above.
 - Every CI run downloads Robolectric's Android file from Maven Central again, so the HTTP 429
-  can come back. It did, on #50. Fixed after 0.3.4: `android-pr-checks.yml` keeps
+  can come back. It did, see 0.3.5. Since #51 `android-pr-checks.yml` keeps
   `~/.m2/repository/org/robolectric` between runs, and `release-apk.yml` reads it.
 
 ## Conversations by app, and 0.3.3 (22 Dec 2026)
