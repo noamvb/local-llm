@@ -125,6 +125,14 @@ Source-specific rules include:
   cannot expose runway, spending projections, pending queue details, or raw records.
 - Inventory is counted as it is now. A question about it alone has no period, in the prompt
   or in history, whatever time it names.
+- `PeriodParser` turns the time a question names into a period. "Last week" and "this month"
+  are calendar periods, with weeks from Monday to Sunday; "the last week" counts back from
+  today. A weekday, or a date or month without a year, is the most recent one. If a question
+  compares two periods, the first one counts. Without a time, the period is the last 30 days.
+- A time without clear dates, such as "last spring" or "before November", is asked back. A
+  time in the future is unsupported.
+- The prompt leaves out a period given as dates. The model would repeat the dates, and no
+  fact supports them.
 - Poop Schedule can answer from non-archived completed local records using approved
   descriptive aggregates. A local note search may return only a count and a validated
   read-only navigation target, never notes or snippets.

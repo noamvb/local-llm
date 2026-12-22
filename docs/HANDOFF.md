@@ -1,5 +1,50 @@
 # Handoff
 
+## Questions about last week, November and other periods (22 Dec 2026)
+
+The router knew only a few periods, such as today, yesterday and the last 30 days. "Last week",
+"the last two weeks", "since Monday", "in November" and "last year" were all answered for the last
+30 days. The new `PeriodParser` finds the days that a question names.
+`docs/ASSISTANT_ARCHITECTURE.md` has its rules. The contract and the client copy are unchanged.
+Not released: the version is still 0.3.5 (16).
+
+Four things to know:
+
+- "This week" and "this month" have changed. They were the last 7 and 30 days, and now start on
+  Monday and on the 1st. "The last week" and "the past month" still count back from today.
+- A time without clear dates, such as "last spring", "before November" or "12/05/2026", is asked
+  back, and "next month" is refused as a look ahead. Both got the last 30 days before.
+- The prompt leaves out a period given as dates, also for yesterday, where it said "the previous
+  day". Neither app sends the dates as facts, so an answer that repeats them is refused. History
+  stores the dates, and Poop Schedule shows them.
+- The answer check counts 12 months as 365 days, as the router does. It refuses "the last 30 days"
+  if the facts cover dates, such as the 30 days of November.
+
+Checked, on a Linux machine:
+
+- `./gradlew testDebugUnitTest assembleDebug lintDebug`: **PASS**; 366 app and 45 client tests,
+  0 lint errors. An init script outside the repository fetched Robolectric's files from a mirror.
+- `bash scripts/localllm_v1_client.sh check-local` and `git diff --check`: **PASS**.
+- The new tests fail on the old code, except the one about questions without a period. It guards
+  against finding a period where there is none.
+- 383 questions, asked on several days: all get the expected days.
+- Android runs `java.util.regex` on ICU, the unit tests do not. All patterns of the router and the
+  answer check find the same in ICU 74, in 529 texts from questions and 439 answers.
+- The pinned CPU model with made-up facts of both apps, judged by the answer check: 66 of 69
+  answers about dates pass without a period in the prompt, 64 with the words of the question and
+  48 with the dates. For yesterday it is 110 of 111, and 109 with "the previous day". For the
+  last 1 to 730 days it is 49 of 54.
+- None of about 1,400 recorded answers for both apps that passed before is refused now.
+
+Not checked: anything on a phone.
+
+Found on the way, not fixed here:
+
+- Cannsheet's Assistant does not show which days an answer covers. If the Assistant asks back or
+  refuses, it shows "Output Failed Verification" instead of the reason.
+- A question that compares two periods is answered for the first one only. Neither app reads
+  `comparison`.
+
 ## 0.3.5 (22 Dec 2026)
 
 Version 0.3.5 (16) holds the three changes described below: model downloads (#49), the answer
@@ -82,6 +127,7 @@ Found on the way, not fixed here:
 
 - The router knows only a few periods. "Last week", "the last two weeks", "since Monday", "in
   November" and "last year" are all answered for the last 30 days, and the answer seldom says so.
+  Fixed after 0.3.5, see above.
 - Still refused: a sentence that names no fact, such as "This average is rising", and "This
   results in a total of 12", because "results in" counts as causal language.
 - The prompt gives no unit, so an average of 7 minutes becomes "an average duration of 7".
@@ -127,9 +173,9 @@ sent as `ExplicitDates` with the date before today in the phone's time zone, and
 are matched whole. The contract and the client copy are unchanged, so no other app needs an
 update. #42 holds the change and #44 raised the version to 0.3.4 (15).
 
-The prompt calls this period "the previous day" and gives no date. The model repeats a date,
-and the answer check then rejects the answer, because no fact carries that date. History
-stores the date, and Poop Schedule shows it.
+The prompt calls this period "the previous day" and gives no date (after 0.3.5 it names no period,
+see above). The model repeats a date, and the answer check then rejects the answer, because no fact
+carries that date. History stores the date, and Poop Schedule shows it.
 
 A bound service can be frozen while its client is in the background. `InferenceService.kt`,
 the manifest, `docs/ARCHITECTURE.md` and `docs/DECISIONS.md` said it could not, and are

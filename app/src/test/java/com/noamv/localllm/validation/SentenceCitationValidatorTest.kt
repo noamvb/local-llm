@@ -459,8 +459,10 @@ class SentenceCitationValidatorTest {
 
         assertAccepted("In the last three months you had one entry in the Morning.", morning, QueryPeriod.LastDays(90))
         assertAccepted("In the last 24 hours you had one entry in the Morning.", morning, QueryPeriod.LastDays(1))
+        assertAccepted("In the last 12 months you had one entry in the Morning.", morning, QueryPeriod.LastDays(365))
         assertAccepted("In those 7 days you had one entry in the Morning.", morning, QueryPeriod.ExplicitDates("2026-12-01", "2026-12-07"))
-        for (period in listOf(null, QueryPeriod.AllTime, QueryPeriod.ExplicitDates("2026-12-01", "2026-12-99"))) {
+        val november = QueryPeriod.ExplicitDates("2026-11-01", "2026-11-30")
+        for (period in listOf(null, QueryPeriod.AllTime, november, QueryPeriod.ExplicitDates("2026-12-01", "2026-12-99"))) {
             assertRefused("In the last 30 days you had one entry in the Morning.", morning, period)
         }
     }

@@ -47,20 +47,18 @@ object DeterministicQueryRouter {
         Pattern.CASE_INSENSITIVE,
     )
 
-    private val EXPLICIT_DATE_RANGE_PATTERN = Pattern.compile(
-        "(\\d{4}-\\d{2}-\\d{2})\\s*(?:to|until|through|\\.\\.)\\s*(\\d{4}-\\d{2}-\\d{2})",
-        Pattern.CASE_INSENSITIVE,
-    )
-
     // Whole words only: "every", "never" and "however" all contain "ever".
     private val ALL_TIME_PATTERN = Pattern.compile(
-        "\\b(all time|ever|overall)\\b",
+        "\\b(all[ -]time|ever|overall|(?:all|full|entire|whole) (?:\\w+ ){0,3}history|" +
+            "since (?:the (?:very )?beginning(?! of\\b)|i (?:started|began) (?:tracking|logging|recording)))\\b",
         Pattern.CASE_INSENSITIVE,
     )
 
-    // The "s" is for "today's" typed without its apostrophe.
-    private val TODAY_PATTERN = Pattern.compile("\\btodays?\\b", Pattern.CASE_INSENSITIVE)
-    private val YESTERDAY_PATTERN = Pattern.compile("\\byesterdays?\\b", Pattern.CASE_INSENSITIVE)
+    // "Have I ever spent more than last month?" asks for all time, not for last month.
+    private val COMPARED_PERIOD_PATTERN = Pattern.compile(
+        "\\b(?:than|as|like) (?:in|on|during|today|yesterday|this|last)\\b",
+        Pattern.CASE_INSENSITIVE,
+    )
 
     private val BRISTOL_TYPE_FILTER_PATTERN = Pattern.compile(
         "\\b(?:type|bristol)\\s*([1-7])\\b",
@@ -123,26 +121,14 @@ object DeterministicQueryRouter {
         }
 
         // 3. Determine Period
-        val period: QueryPeriod
-        val dateMatcher = EXPLICIT_DATE_RANGE_PATTERN.matcher(lower)
-        if (dateMatcher.find()) {
-            period = QueryPeriod.ExplicitDates(dateMatcher.group(1)!!, dateMatcher.group(2)!!)
-        } else if (ALL_TIME_PATTERN.matcher(lower).find()) {
-            period = QueryPeriod.AllTime
-        } else if (TODAY_PATTERN.matcher(lower).find() || lower.contains("24 hour")) {
-            period = QueryPeriod.LastDays(1)
-        } else if (YESTERDAY_PATTERN.matcher(lower).find()) {
-            // LastDays always runs up to today, so yesterday is given as a date. Both ends count.
-            val yesterday = today.minusDays(1).toString()
-            period = QueryPeriod.ExplicitDates(yesterday, yesterday)
-        } else if (lower.contains("this week") || lower.contains("last 7 days") || lower.contains("past 7 days") || lower.contains("past week")) {
-            period = QueryPeriod.LastDays(7)
-        } else if (lower.contains("90 days") || lower.contains("3 months") || lower.contains("quarter")) {
-            period = QueryPeriod.LastDays(90)
-        } else if (lower.contains("this month") || lower.contains("last 30 days") || lower.contains("past 30 days") || lower.contains("month")) {
-            period = QueryPeriod.LastDays(30)
-        } else {
-            period = QueryPeriod.LastDays(30)
+        val asked = PeriodParser.find(trimmed, today)
+        val isAllTime = ALL_TIME_PATTERN.matcher(lower).find()
+        val period = when {
+            asked is AskedPeriod.Known && !(isAllTime && COMPARED_PERIOD_PATTERN.matcher(lower).find()) -> asked.period
+            isAllTime -> QueryPeriod.AllTime
+            lower.contains("24 hour") -> QueryPeriod.LastDays(1)
+            lower.contains("90 days") || lower.contains("3 months") || lower.contains("quarter") -> QueryPeriod.LastDays(90)
+            else -> QueryPeriod.LastDays(30)
         }
 
         // 4. Comparison
@@ -228,7 +214,8 @@ object DeterministicQueryRouter {
             if (lower.contains("duration") || lower.contains("long") || lower.contains("minutes")) {
                 metrics.add(MetricId.POOP_AVERAGE_DURATION)
             }
-            if (lower.contains("interval") || lower.contains("between") || lower.contains("gap")) {
+            val betweenEntries = lower.contains("between") && !PeriodParser.BETWEEN_DAYS.containsMatchIn(lower)
+            if (lower.contains("interval") || betweenEntries || lower.contains("gap")) {
                 metrics.add(MetricId.POOP_AVERAGE_INTERVAL)
             }
             if (lower.contains("frequency") || lower.contains("per week") || lower.contains("often")) {
@@ -245,6 +232,12 @@ object DeterministicQueryRouter {
 
         // Deduplicate metrics and ensure limits
         val finalMetrics = metrics.distinct().take(8)
+
+        // Another period would give a wrong answer. The stash alone is counted as it is now, whatever the time.
+        if (!isAllTime && finalMetrics != listOf(MetricId.CANNSHEET_INVENTORY_REMAINING)) {
+            if (asked == AskedPeriod.Unclear) return RouterDecision.Clarify(ClarificationId.CHOOSE_DATE)
+            if (asked == AskedPeriod.Future) return RouterDecision.Unsupported(LimitationId.PROJECTION_UNAVAILABLE)
+        }
 
         // 8. Result Mode
         val resultMode = if (lower.contains("navigate") || lower.contains("show me") || lower.contains("go to")) {

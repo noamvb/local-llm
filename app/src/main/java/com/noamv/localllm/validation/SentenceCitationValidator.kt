@@ -212,9 +212,11 @@ object SentenceCitationValidator {
             for (number in numbersInSentence) {
                 val isSupported = when {
                     number.wordBefore in phraseWords -> number.phrase in phrases
+                    // "The last 30 days" may repeat the question while the facts cover another period, even
+                    // one of 30 days, such as November.
+                    number.hours != null && number.wordBefore in PERIOD_WORDS ->
+                        number.hours == periodHours && period is QueryPeriod.LastDays
                     number.hours != null && number.hours == periodHours -> true
-                    // "The last two weeks" may repeat the question while the facts cover another period.
-                    number.hours != null && number.wordBefore in PERIOD_WORDS -> false
                     else -> parsedFacts.any { it.supportsCount(number) }
                 }
                 // Dates need an independently cited fact and cannot waive units.
@@ -277,12 +279,14 @@ object SentenceCitationValidator {
                 BigDecimal(token.filterNot { it in "$%," })
             }
             val unit = TIME_UNIT_AFTER.find(text.substring(matcher.end()))?.groupValues?.get(1)?.lowercase(Locale.ROOT)
+            // Twelve months are a year, not twelve times 30 days. The router counts them the same way.
+            val isYears = unit == "month" && value.remainder(BigDecimal(12)).signum() == 0
             tokens.add(
                 NumberToken(
                     text = token,
                     value = value,
                     wordBefore = WORD_BEFORE.find(text.substring(0, matcher.start()))?.groupValues?.get(1)?.lowercase(Locale.ROOT),
-                    hours = HOURS_PER_UNIT[unit]?.let { value * BigDecimal(it) },
+                    hours = (if (isYears) HOURS_PER_UNIT["year"]?.div(12) else HOURS_PER_UNIT[unit])?.let { value * BigDecimal(it) },
                 ),
             )
         }
@@ -409,7 +413,7 @@ object SentenceCitationValidator {
             numbers.any { matchesNumber(number.value, it) } && isUnitCompatible(number.text, fact.unit, fact.displayValue)
     }
 
-    private val NUMBER_WORDS: Map<String, Int> =
+    internal val NUMBER_WORDS: Map<String, Int> =
         (
             "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen " +
                 "seventeen eighteen nineteen"

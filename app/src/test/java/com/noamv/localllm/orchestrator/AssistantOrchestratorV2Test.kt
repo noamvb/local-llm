@@ -670,7 +670,7 @@ class AssistantOrchestratorV2Test {
 
         orchestrator.executeTurn(yesterdayRequest) {}
 
-        assertEquals(listOf("the previous day"), labels)
+        assertEquals(listOf<String?>(null), labels)
         val page = historyRepository.getHistoryPage(HistoryQuery(threadId = "thread-yesterday"), clientFilter = "com.example.poopschedule")
         assertEquals("ExplicitDates(start=2026-12-21, end=2026-12-21)", page.turns.single().period)
     }
@@ -766,7 +766,7 @@ class AssistantOrchestratorV2Test {
                     )
                 },
             )
-            orchestrator.executeTurn(yesterdayRequest.copy(requestId = "req-$period", question = "How many times did I go this month?")) {}.status
+            orchestrator.executeTurn(yesterdayRequest.copy(requestId = "req-$period", question = "How many times did I go in the last 30 days?")) {}.status
         }
 
         assertEquals(listOf(AssistantTerminalStatus.VALIDATED, AssistantTerminalStatus.FAILED_VALIDATION), statuses)
