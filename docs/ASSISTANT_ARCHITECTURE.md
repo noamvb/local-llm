@@ -123,6 +123,8 @@ Source-specific rules include:
 - Cannsheet can answer explicit questions with current, live, settled activity,
   inventory, product-resolved, and correctly qualified recorded-spend aggregates. It
   cannot expose runway, spending projections, pending queue details, or raw records.
+- Inventory is counted as it is now. A question about it alone has no period, in the prompt
+  or in history, whatever time it names.
 - Poop Schedule can answer from non-archived completed local records using approved
   descriptive aggregates. A local note search may return only a count and a validated
   read-only navigation target, never notes or snippets.

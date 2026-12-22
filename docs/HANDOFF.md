@@ -1,5 +1,37 @@
 # Handoff
 
+## Questions about the stash (22 Dec 2026)
+
+"What do I have left in my stash?" was refused almost every time. The router gives a question
+without a time the last 30 days, the model then adds "This information pertains to the last 30
+days", and no fact supports that sentence. But Cannsheet counts the stash as it is now, so a
+question that asks only for the stash has no period any more, in the prompt or in history.
+That holds for every time it names: "What did I have left in my stash yesterday?" was answered
+with today's stash as if it were yesterday's. A question that also asks for something else
+keeps its period. The contract and the client copy are unchanged. Not released: the version is
+still 0.3.4 (15).
+
+Checked, on a Linux machine:
+
+- `./gradlew testDebugUnitTest assembleDebug lintDebug`: **PASS**; 343 app and 45 client tests,
+  0 lint errors. An init script outside the repository fetched Robolectric's files from a mirror.
+- `bash scripts/localllm_v1_client.sh check-local` and `git diff --check`: **PASS**.
+- The new test fails on the old code.
+- The pinned CPU model and the real answer check, with eleven questions about the stash alone and
+  five made-up stashes: 55 of 55 answers accepted. With the old prompt it was 9 of 55, and 5 of
+  those 9 gave today's stash as yesterday's. On the first eleven answers, "now" as the period
+  passed 9 times and "today" 2 times, against 11 without a period.
+- Questions that ask for the stash and something else, unchanged: 40 of 40 accepted.
+
+Not checked: anything on a phone.
+
+Found on the way, not fixed here:
+
+- The router knows a stash question only by the words "stash", "inventory" and "remaining". "What
+  do I have left?" and "How many carts do I have left?" are answered with the number of uses.
+- Cannsheet writes "12 (1 unopened)". With exactly one unopened product, 3 of 11 answers called it
+  one of the open ones.
+
 ## Questions about yesterday, "every", and 0.3.4 (22 Dec 2026)
 
 "Yesterday" and "today" both became `LastDays(1)`, which always runs up to today, so a
@@ -48,9 +80,6 @@ Found on the way, not fixed here:
   although the prompt shows both to the model: "Pen, with 5 entries", "Bristol Type 4".
   Cannsheet 1.15.1 puts every count in the value. Poop Schedule's answers about types can still
   be refused.
-- "What do I have left in my stash?" was refused 5 out of 5 times. The router gives an inventory
-  question the default period of 30 days, the model adds "This information pertains to the last
-  30 days", and no fact supports that sentence.
 - On Hugging Face, three of the four files in `ModelCatalog.kt` have been replaced and the
   Snapdragon NPU file is gone, so downloading a model again would fail. An installed model
   is not affected.

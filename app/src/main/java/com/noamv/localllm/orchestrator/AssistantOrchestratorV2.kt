@@ -13,6 +13,7 @@ import com.noamv.localllm.contract.v2.AssistantTerminalStatus
 import com.noamv.localllm.contract.v2.AssistantTurnRequest
 import com.noamv.localllm.contract.v2.FactEvidence
 import com.noamv.localllm.contract.v2.HistoryQuery
+import com.noamv.localllm.contract.v2.MetricId
 import com.noamv.localllm.contract.v2.ProviderFactsResult
 import com.noamv.localllm.contract.v2.QueryPeriod
 import com.noamv.localllm.contract.v2.RouterDecision
@@ -126,6 +127,7 @@ internal class AssistantOrchestratorV2(
 
             is RouterDecision.Query -> {
                 val query = decision.query
+                val period = coveredPeriod(query)
                 onEvent(
                     AssistantEvent(
                         eventType = AssistantEventType.PROVIDER_STATUS,
@@ -163,7 +165,7 @@ internal class AssistantOrchestratorV2(
                         result = noFactsResult,
                         citedFacts = emptyList(),
                         sources = query.sources,
-                        period = query.period.toString(),
+                        period = period?.toString(),
                         asOfTime = latestAsOfTime,
                         modelVersion = null,
                     )
@@ -193,11 +195,7 @@ internal class AssistantOrchestratorV2(
                     clientId = request.initiatingClient,
                     task = InsightTask.PERIOD_SUMMARY,
                     subject = writerPrompt,
-                    period = Period(
-                        label = periodLabel(query.period, today),
-                        start = null,
-                        end = null,
-                    ),
+                    period = period?.let { Period(label = periodLabel(it, today), start = null, end = null) },
                     facts = allFacts.map { fact ->
                         com.noamv.localllm.contract.Fact(
                             label = fact.displayLabel,
@@ -242,7 +240,7 @@ internal class AssistantOrchestratorV2(
                         result = overlongResult,
                         citedFacts = emptyList(),
                         sources = query.sources,
-                        period = query.period.toString(),
+                        period = period?.toString(),
                         asOfTime = latestAsOfTime,
                         modelVersion = "gemma-4-E2B-it",
                     )
@@ -279,7 +277,7 @@ internal class AssistantOrchestratorV2(
                     result = validationResult,
                     citedFacts = persistedCitedFacts,
                     sources = query.sources,
-                    period = query.period.toString(),
+                    period = period?.toString(),
                     asOfTime = latestAsOfTime,
                     modelVersion = "gemma-4-E2B-it",
                 )
@@ -291,6 +289,14 @@ internal class AssistantOrchestratorV2(
     }
 
     companion object {
+        /**
+         * The period an answer covers. The stash alone has none: Cannsheet counts it as it is now,
+         * whatever time the question names. Given a period, the model writes a sentence about it, and
+         * the answer check then rejects the answer, because no fact supports that sentence.
+         */
+        private fun coveredPeriod(query: AggregateQuery): QueryPeriod? =
+            query.period.takeUnless { query.metrics.singleOrNull() == MetricId.CANNSHEET_INVENTORY_REMAINING }
+
         /**
          * How the prompt names the period. Given a date, the model repeats it, and the answer check
          * then rejects the answer, because no fact carries that date. "The previous day" passed the
