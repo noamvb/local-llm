@@ -14,6 +14,7 @@ import com.noamv.localllm.contract.v2.AssistantTurnRequest
 import com.noamv.localllm.contract.v2.FactEvidence
 import com.noamv.localllm.contract.v2.HistoryQuery
 import com.noamv.localllm.contract.v2.ProviderFactsResult
+import com.noamv.localllm.contract.v2.QueryPeriod
 import com.noamv.localllm.contract.v2.RouterDecision
 import com.noamv.localllm.engine.GenerationOutputPolicy
 import com.noamv.localllm.engine.LlmEngine
@@ -24,6 +25,8 @@ import com.noamv.localllm.router.DeterministicQueryRouter
 import com.noamv.localllm.validation.SentenceCitationValidator
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import java.time.LocalDate
+import java.time.ZonedDateTime
 import java.util.UUID
 
 internal class AssistantOrchestratorV2(
@@ -32,6 +35,8 @@ internal class AssistantOrchestratorV2(
     private val accessPolicy: AssistantAccessPolicy,
     private val residencyCoordinator: ModelResidencyCoordinator,
     private val factProviderQuery: suspend (AppSource, AggregateQuery) -> ProviderFactsResult,
+    // Read for every turn, because the phone can change time zone while this process lives.
+    private val now: () -> ZonedDateTime = { ZonedDateTime.now() },
 ) {
 
     suspend fun executeTurn(
@@ -51,11 +56,13 @@ internal class AssistantOrchestratorV2(
 
         // 2. Routing
         onEvent(AssistantEvent(AssistantEventType.ROUTING, stage = "Determining query intent"))
+        val today = now().toLocalDate()
         val decision = if (request.fixedQuery != null) {
             RouterDecision.Query(request.fixedQuery)
         } else {
             DeterministicQueryRouter.route(
                 question = request.question,
+                today = today,
                 defaultSource = request.defaultSource,
                 allowCrossApp = request.allowCrossApp,
                 maxSourcesAllowed = request.maxSourcesAllowed,
@@ -187,7 +194,7 @@ internal class AssistantOrchestratorV2(
                     task = InsightTask.PERIOD_SUMMARY,
                     subject = writerPrompt,
                     period = Period(
-                        label = query.period.toString(),
+                        label = periodLabel(query.period, today),
                         start = null,
                         end = null,
                     ),
@@ -284,6 +291,16 @@ internal class AssistantOrchestratorV2(
     }
 
     companion object {
+        /**
+         * How the prompt names the period. Given a date, the model repeats it, and the answer check
+         * then rejects the answer, because no fact carries that date. "The previous day" passed the
+         * check more often than "yesterday" did.
+         */
+        private fun periodLabel(period: QueryPeriod, today: LocalDate): String {
+            val yesterday = today.minusDays(1).toString()
+            return if (period == QueryPeriod.ExplicitDates(yesterday, yesterday)) "the previous day" else period.toString()
+        }
+
         fun buildWriterPrompt(
             question: String,
             facts: List<FactEvidence>,
