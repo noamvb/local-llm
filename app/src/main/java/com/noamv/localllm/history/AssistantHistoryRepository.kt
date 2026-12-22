@@ -32,7 +32,7 @@ class AssistantHistoryRepository(
         isAutomaticFeed: Boolean = false,
         timestamp: Long = System.currentTimeMillis(),
     ): Long {
-        val existingThread = dao.getThreadById(threadId)
+        val existingThread = dao.getThreadById(initiatingClient, threadId)
         val newTurnCount = (existingThread?.turnCount ?: 0) + 1
         val threadTitle = existingThread?.title ?: deriveThreadTitle(question)
         val threadCreatedAt = existingThread?.createdAt ?: timestamp
@@ -88,17 +88,15 @@ class AssistantHistoryRepository(
 
     suspend fun getHistoryPage(
         query: HistoryQuery,
-        clientFilter: String? = null,
+        clientFilter: String,
     ): HistoryPage {
         val offset = query.cursor?.toIntOrNull() ?: 0
         val limit = query.limit.coerceIn(1, 100)
 
         if (query.threadId != null) {
-            val thread = dao.getThreadById(query.threadId) ?: return HistoryPage(emptyList(), emptyList(), null, false)
-            if (clientFilter != null && thread.initiatingClient != clientFilter) {
-                return HistoryPage(emptyList(), emptyList(), null, false)
-            }
-            val turns = dao.getTurnsForThread(query.threadId)
+            val thread = dao.getThreadById(clientFilter, query.threadId)
+                ?: return HistoryPage(emptyList(), emptyList(), null, false)
+            val turns = dao.getTurnsForThread(clientFilter, query.threadId)
             val turnRecords = turns.map { it.toTurnRecord() }
             val threadSummary = thread.toThreadSummary()
             return HistoryPage(
@@ -109,11 +107,7 @@ class AssistantHistoryRepository(
             )
         }
 
-        val threadEntities = if (clientFilter != null) {
-            dao.getThreadsForClientPaged(clientFilter, limit = limit + 1, offset = offset)
-        } else {
-            dao.getAllThreadsPaged(limit = limit + 1, offset = offset)
-        }
+        val threadEntities = dao.getThreadsForClientPaged(clientFilter, limit = limit + 1, offset = offset)
 
         val hasMore = threadEntities.size > limit
         val resultThreads = threadEntities.take(limit).map { it.toThreadSummary() }
@@ -135,8 +129,8 @@ class AssistantHistoryRepository(
         return entities.map { it.toTurnRecord() }
     }
 
-    suspend fun deleteThread(threadId: String): Boolean =
-        dao.deleteThread(threadId) > 0
+    suspend fun deleteThread(client: String, threadId: String): Boolean =
+        dao.deleteThread(client, threadId) > 0
 
     suspend fun clearAllHistory(): Int =
         dao.clearAllHistory()

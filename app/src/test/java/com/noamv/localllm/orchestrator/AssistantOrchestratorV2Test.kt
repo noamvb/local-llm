@@ -509,11 +509,83 @@ class AssistantOrchestratorV2Test {
         val result = orchestrator.executeTurn(request) {}
         assertEquals(AssistantTerminalStatus.VALIDATED, result.status)
 
-        val page = historyRepository.getHistoryPage(HistoryQuery(threadId = "thread-cited-filter"))
+        val page = historyRepository.getHistoryPage(HistoryQuery(threadId = "thread-cited-filter"), clientFilter = "com.example.cannsheet")
         assertEquals(1, page.turns.size)
         val turn = page.turns[0]
         assertEquals(1, turn.citedFacts.size)
         assertEquals("f1", turn.citedFacts[0].factId)
+    }
+
+    @Test
+    fun testSameThreadIdKeepsEachClientsContextSeparate() = runTest {
+        val prompts = mutableListOf<String>()
+        val recordingEngine = object : LlmEngine by fakeEngine {
+            override fun generate(request: InsightRequest): Flow<String> {
+                prompts.add(request.subject.orEmpty())
+                return fakeEngine.generate(request)
+            }
+        }
+        val orchestrator = AssistantOrchestratorV2(
+            engine = recordingEngine,
+            historyRepository = historyRepository,
+            accessPolicy = accessPolicy,
+            residencyCoordinator = residencyCoordinator,
+            factProviderQuery = { _, _ ->
+                ProviderFactsResult(
+                    sourceApp = AppSource.CANNSHEET,
+                    facts = listOf(
+                        FactEvidence(
+                            factId = "f1",
+                            sourceApp = AppSource.CANNSHEET,
+                            sourceContractVersion = 2,
+                            metricId = "cannsheet.recorded_spend",
+                            displayLabel = "Spend",
+                            displayValue = "$120.50",
+                            timezone = "UTC",
+                            asOfTime = 1000L,
+                            sourceRevision = "rev-1",
+                        ),
+                        FactEvidence(
+                            factId = "f2",
+                            sourceApp = AppSource.CANNSHEET,
+                            sourceContractVersion = 2,
+                            metricId = "cannsheet.purchase_count",
+                            displayLabel = "Purchases",
+                            displayValue = "12",
+                            timezone = "UTC",
+                            asOfTime = 1000L,
+                            sourceRevision = "rev-1",
+                        ),
+                    ),
+                    revision = "r1",
+                    asOfTime = 1000L,
+                    timezone = "UTC",
+                )
+            },
+        )
+        fun request(requestId: String, client: String, question: String) = AssistantTurnRequest(
+            requestId = requestId,
+            threadId = "daily_highlight_2026-12-22",
+            initiatingClient = client,
+            question = question,
+            defaultSource = AppSource.CANNSHEET,
+        )
+
+        val first = orchestrator.executeTurn(
+            request("req-a1", "com.example.cannsheet", "How much did I spend on OG Kush?"),
+        ) {}
+        assertEquals(AssistantTerminalStatus.VALIDATED, first.status)
+        orchestrator.executeTurn(
+            request("req-b1", "com.example.poopschedule", "How much did I spend this month?"),
+        ) {}
+        orchestrator.executeTurn(
+            request("req-a2", "com.example.cannsheet", "How much did I spend last month?"),
+        ) {}
+
+        assertEquals(3, prompts.size)
+        assertFalse(prompts[1].contains("OG Kush"))
+        assertFalse(prompts[1].contains("Previous Conversation Context"))
+        assertTrue(prompts[2].contains("How much did I spend on OG Kush?"))
     }
 
     @Test

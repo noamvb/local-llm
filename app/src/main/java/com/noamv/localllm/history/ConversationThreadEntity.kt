@@ -2,7 +2,6 @@ package com.noamv.localllm.history
 
 import androidx.room.Entity
 import androidx.room.Index
-import androidx.room.PrimaryKey
 
 /**
  * Represents a conversation thread initiated by an approved client or LocalLLM Manager.
@@ -12,14 +11,14 @@ import androidx.room.PrimaryKey
  */
 @Entity(
     tableName = "conversation_threads",
+    primaryKeys = ["initiatingClient", "threadId"],
     indices = [
-        Index(value = ["initiatingClient"]),
         Index(value = ["updatedAt"]),
         Index(value = ["isAutomaticFeed"]),
     ],
 )
 data class ConversationThreadEntity(
-    @PrimaryKey val threadId: String,
+    val threadId: String,
     val initiatingClient: String,
     val title: String,
     val createdAt: Long,

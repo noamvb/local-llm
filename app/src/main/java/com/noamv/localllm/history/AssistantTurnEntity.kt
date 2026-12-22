@@ -15,13 +15,13 @@ import androidx.room.PrimaryKey
     foreignKeys = [
         ForeignKey(
             entity = ConversationThreadEntity::class,
-            parentColumns = ["threadId"],
-            childColumns = ["threadId"],
+            parentColumns = ["initiatingClient", "threadId"],
+            childColumns = ["initiatingClient", "threadId"],
             onDelete = ForeignKey.CASCADE,
         ),
     ],
     indices = [
-        Index(value = ["threadId"]),
+        Index(value = ["initiatingClient", "threadId"]),
         Index(value = ["turnId"], unique = true),
         Index(value = ["timestamp"]),
         Index(value = ["isAutomaticFeed"]),
