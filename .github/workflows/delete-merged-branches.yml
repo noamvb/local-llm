@@ -1,0 +1,86 @@
+name: Delete merged branches
+
+# Started by hand on main, from the Actions tab or a cloud session. A branch goes only when its
+# pull request went into main and the branch has not changed since. Everything else stays.
+# Without "delete" the run only lists the branches. "Restore branch" on a pull request brings
+# its branch back.
+on:
+  workflow_dispatch:
+    inputs:
+      delete:
+        description: Delete the branches. Leave this off to only list them.
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  delete-merged-branches:
+    name: List or delete merged branches
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: List the branches, and delete them if asked to
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DELETE: ${{ inputs.delete }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/branches?per_page=100" \
+            --jq '.[] | {name, sha: .commit.sha, protected}' > "$RUNNER_TEMP/branches.json"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=all&per_page=100" \
+            --jq '.[] | {number, state, merged: (.merged_at != null), base: .base.ref,
+                         head: .head.ref, sha: .head.sha, repo: .head.repo.full_name}' > "$RUNNER_TEMP/pulls.json"
+
+          # One line per branch: name, commit, merged pull request, reason to keep it.
+          jq -rs --slurpfile pulls "$RUNNER_TEMP/pulls.json" --arg repo "$GITHUB_REPOSITORY" '
+            .[] | select(.name != "main") | . as $branch
+            | [$pulls[] | select(.head == $branch.name and .repo == $repo)] as $own
+            | [$own[] | select(.merged and .base == "main")] as $merged
+            | [$merged[] | select(.sha == $branch.sha) | .number][0] as $done
+            | [.name, .sha, ($done // "-"),
+               if .protected then "is protected"
+               elif any($own[]; .state == "open") or any($pulls[]; .state == "open" and .base == $branch.name)
+                 then "has an open pull request"
+               elif $done then ""
+               elif ($merged | length) > 0 then "changed after its pull request went into main"
+               else "has no pull request that went into main" end]
+            | @tsv' "$RUNNER_TEMP/branches.json" > "$RUNNER_TEMP/plan.tsv"
+
+          GO=() STAY=() LEASES=() REFS=()
+          while IFS=$'\t' read -r NAME SHA PULL KEEP; do
+            if [ -n "$KEEP" ]; then
+              STAY+=("- \`$NAME\` $KEEP")
+            else
+              GO+=("- \`$NAME\` at \`$SHA\`, #$PULL")
+              # GitHub refuses the deletion if the branch is no longer at this commit.
+              LEASES+=("--force-with-lease=refs/heads/$NAME:$SHA")
+              REFS+=(":refs/heads/$NAME")
+            fi
+          done < "$RUNNER_TEMP/plan.tsv"
+
+          {
+            echo "### Merged and unchanged since: ${#GO[@]}"
+            printf '%s\n' "${GO[@]}"
+            echo
+            echo "### Stay: ${#STAY[@]}"
+            printf '%s\n' "${STAY[@]}"
+            echo
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+          if [ "$DELETE" != true ]; then
+            RESULT="Nothing was deleted. This run only lists the branches."
+          elif [ "${#REFS[@]}" -eq 0 ]; then
+            RESULT="There was nothing to delete."
+          else
+            git push origin "${LEASES[@]}" "${REFS[@]}"
+            RESULT="Deleted ${#REFS[@]} branches."
+          fi
+          echo "$RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
