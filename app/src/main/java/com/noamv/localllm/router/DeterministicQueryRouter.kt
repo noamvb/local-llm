@@ -16,8 +16,15 @@ import java.time.LocalDate
 import java.util.Locale
 import java.util.regex.Pattern
 
-/** What the router makes of a question. The query is for the first period of a [comparison]. */
-internal data class RoutedQuestion(val decision: RouterDecision, val comparison: ComparedPeriods? = null)
+/**
+ * What the router makes of a question. The query is for the first period of a [comparison]. It cannot ask
+ * for a single symptom, because Poop Schedule gives all that a metric has. [symptoms] are the ones asked for.
+ */
+internal data class RoutedQuestion(
+    val decision: RouterDecision,
+    val comparison: ComparedPeriods? = null,
+    val symptoms: Set<Symptom> = emptySet(),
+)
 
 /**
  * Deterministic rules-based query router.
@@ -68,8 +75,9 @@ internal object DeterministicQueryRouter {
         Pattern.CASE_INSENSITIVE,
     )
 
-    // Not "straining" and "potty"
+    // Not "straining", "Did I strain?" and "potty"
     private val STRAIN = Regex("\\bstrains?\\b")
+    private val STRAINING = Regex("\\b$TO_STRAIN\\b")
     private val POT = Regex("\\bpot\\b")
     private val SMOKING = Regex("\\b(?:smok\\w*|vap(?:e|es|ed|ing))\\b")
 
@@ -112,16 +120,18 @@ internal object DeterministicQueryRouter {
         }
 
         // 2. Determine Sources
+        val mentionsStrain = STRAIN.containsMatchIn(lower.replace(STRAINING, " "))
         val mentionsCannabis = lower.contains("cannabis") || lower.contains("weed") ||
             lower.contains("flower") || lower.contains("cart") ||
-            STRAIN.containsMatchIn(lower) || lower.contains("thc") || lower.contains("cannsheet") ||
+            mentionsStrain || lower.contains("thc") || lower.contains("cannsheet") ||
             lower.contains("dispensary") || POT.containsMatchIn(lower)
         val mentionsDigestive = lower.contains("poop") || lower.contains("bowel") ||
             lower.contains("stool") || lower.contains("bristol") || lower.contains("digestive") ||
             lower.contains("defecat")
         val mentionsSmoking = SMOKING.containsMatchIn(lower)
+        val askedSymptoms = Symptom.askedIn(lower)
         val isAboutBoth = (mentionsCannabis || mentionsSmoking) &&
-            (mentionsDigestive || (defaultSource == AppSource.POOP_SCHEDULE && I_GO.containsMatchIn(lower)))
+            (mentionsDigestive || (defaultSource == AppSource.POOP_SCHEDULE && (askedSymptoms.isNotEmpty() || I_GO.containsMatchIn(lower))))
         val needsCannsheet = mentionsSmoking || PURCHASES.containsMatchIn(lower)
 
         val sources = mutableListOf<AppSource>()
@@ -185,6 +195,7 @@ internal object DeterministicQueryRouter {
         }
 
         // 6. Metrics
+        val symptoms = if (AppSource.POOP_SCHEDULE in sources) askedSymptoms else emptySet()
         val metrics = mutableListOf<MetricId>()
         if (sources.contains(AppSource.CANNSHEET)) {
             if (Regex("\\bspend\\b").containsMatchIn(lower) || lower.contains("spent") || lower.contains("spending") || lower.contains("cost") || lower.contains("dollar") || lower.contains("price") || lower.contains("paid")) {
@@ -204,7 +215,7 @@ internal object DeterministicQueryRouter {
             if (lower.contains("weekday") || lower.contains("weekend") || lower.contains("day of week")) {
                 metrics.add(MetricId.CANNSHEET_WEEKDAY_COUNTS)
             }
-            if (lower.contains("product") || STRAIN.containsMatchIn(lower)) {
+            if (lower.contains("product") || mentionsStrain) {
                 metrics.add(MetricId.CANNSHEET_PRODUCT_LOG_COUNTS)
             }
             if (metrics.isEmpty() || lower.contains("use") || mentionsSmoking || lower.contains("consumption") || lower.contains("hit") || lower.contains("session")) {
@@ -223,9 +234,7 @@ internal object DeterministicQueryRouter {
             if (lower.contains("size")) {
                 metrics.add(MetricId.POOP_SIZE_COUNTS)
             }
-            if (lower.contains("symptom") || lower.contains("pain") || lower.contains("urgency") || lower.contains("straining") || lower.contains("blood")) {
-                metrics.add(MetricId.POOP_SYMPTOM_COUNTS)
-            }
+            metrics.addAll(symptoms.map { it.metric })
             if (lower.contains("duration") || lower.contains("long") || lower.contains("minutes") || TIME_SPENT.containsMatchIn(lower)) {
                 metrics.add(MetricId.POOP_AVERAGE_DURATION)
             }
@@ -233,14 +242,18 @@ internal object DeterministicQueryRouter {
             if (lower.contains("interval") || betweenEntries || lower.contains("gap")) {
                 metrics.add(MetricId.POOP_AVERAGE_INTERVAL)
             }
-            if (lower.contains("frequency") || lower.contains("per week") || lower.contains("often")) {
-                metrics.add(MetricId.POOP_FREQUENCY_PER_WEEK)
-            }
-            if (lower.contains("time") || lower.contains("morning") || lower.contains("evening") || lower.contains("night")) {
-                metrics.add(MetricId.POOP_TIME_BAND_COUNTS)
+            // "How often did I have pain?" does not ask how often I go. The numbers of all entries would look like an answer.
+            if (symptoms.isEmpty()) {
+                if (lower.contains("frequency") || lower.contains("per week") || lower.contains("often")) {
+                    metrics.add(MetricId.POOP_FREQUENCY_PER_WEEK)
+                }
+                if (lower.contains("time") || lower.contains("morning") || lower.contains("evening") || lower.contains("night")) {
+                    metrics.add(MetricId.POOP_TIME_BAND_COUNTS)
+                }
             }
             val hasNoneYet = metrics.isEmpty() || (isAboutBoth && metrics.none { it.wireName.startsWith("poop.") })
-            if (hasNoneYet || lower.contains("count") || lower.contains("times") || lower.contains("entry") || lower.contains("entries") || lower.contains("poop") || lower.contains("bowel")) {
+            val countsEntries = symptoms.isEmpty() && (lower.contains("count") || lower.contains("times"))
+            if (hasNoneYet || countsEntries || lower.contains("entry") || lower.contains("entries") || lower.contains("poop") || lower.contains("bowel")) {
                 metrics.add(MetricId.POOP_ENTRY_COUNT)
                 metrics.add(MetricId.POOP_ACTIVE_DAYS)
             }
@@ -289,6 +302,6 @@ internal object DeterministicQueryRouter {
             resultMode = resultMode,
         )
 
-        return RoutedQuestion(RouterDecision.Query(aggregateQuery), comparison)
+        return RoutedQuestion(RouterDecision.Query(aggregateQuery), comparison, symptoms)
     }
 }

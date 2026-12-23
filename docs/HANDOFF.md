@@ -1,5 +1,48 @@
 # Handoff
 
+## Questions about symptoms (23 Dec 2026)
+
+"Did I have pain last week?" was answered with the counts of blood and mucus, and "Was there mucus
+last week?" with the number of entries. Now an answer is about the symptoms that the question names:
+for pain and straining, the entries that have it and the average rating; for urgency the average
+rating; for blood, mucus and incomplete evacuation the count. "Symptoms" in general are all six.
+`docs/ASSISTANT_ARCHITECTURE.md` has the rules, `docs/DECISIONS.md` the reasons. The contract and
+the client copy are unchanged, so no other app needs an update.
+
+Four things to know:
+
+- A symptom that was never recorded in the period has no answer, even if there are entries.
+- The entries with pain or straining are a second query to Poop Schedule, with the filter
+  `poop.symptom`. Poop Schedule has it since 1.4.0. If an app doesn't know the filter, only the
+  average rating is given.
+- "Did I strain?" was taken for a cannabis strain. "Was there any strain?" still is.
+- Asked in Poop Schedule, a question about a symptom and smoking needs both apps.
+
+Checked, on a Linux machine:
+
+- `./gradlew testDebugUnitTest assembleDebug lintDebug`: **PASS**; 401 app and 45 client tests,
+  0 lint errors. An init script outside the repository fetched Robolectric's files from a mirror.
+- `bash scripts/localllm_v1_client.sh check-local` and `git diff --check`: **PASS**.
+- The 14 new or changed tests fail on the old code, after the parts that need `Symptom` were taken
+  out of them.
+- The facts for 23 questions, from the counting code of Poop Schedule 2.0.1 and four sets of made-up
+  entries, read one by one.
+- 92 whole answers to 23 questions about one period, written by the model on a computer. 91 have
+  the right numbers and passed the answer check, the longest with 70 words. One had no answer,
+  because nobody had filled in mucus in those entries.
+- Android runs `java.util.regex` on ICU, the unit tests do not. All 100 patterns find the same in
+  ICU 74, in 903 texts.
+
+Not checked: anything on a phone.
+
+Not fixed here:
+
+- Only the average rating is known, so "What was my worst pain?" and "When do I have pain?" get the
+  entries and the average. "On how many days did I have pain?" gets the number of entries, not days.
+- Cannsheet records no symptoms. Asked there, "Did I have pain last week?" is answered with the
+  consumption entries.
+- Health questions such as "Why do I have pain?" are not refused. They get the same numbers.
+
 ## 0.3.7 (23 Dec 2026)
 
 Version 0.3.7 (18) compares two periods, see below (#58). #59 raised the version. The contract and
@@ -53,12 +96,6 @@ Checked, on a Linux machine:
 Not checked: anything on a phone.
 
 Not fixed here: the daily summaries still ask for `PREVIOUS_EQUAL_PERIOD` and get one period.
-
-Also not fixed: a question about pain, urgency or straining in one period gets the counts of blood,
-mucus and incomplete evacuation instead. The router never asks for `POOP_RATING_AVERAGES` there, so
-"Did I have pain last week?" is answered without the pain ratings, and "Any symptoms last week?"
-leaves them out too. "Was there mucus last week?" gets the number of entries. Seen on `02d0ab3` with
-the router and the counting code of Poop Schedule 2.0.1, and made-up entries.
 
 ## 0.3.6 (22 Dec 2026)
 

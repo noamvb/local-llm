@@ -773,6 +773,109 @@ class AssistantOrchestratorV2Test {
     }
 
     @Test
+    fun testPainIsAnsweredWithTheEntriesThatHaveItAndItsRating() = runTest {
+        val (result, facts) = askPoopSchedule("Did I have pain last week?", painfulEntries = "3", "Average urgency rating" to "2.0", "Average pain rating" to "1.6")
+
+        assertEquals(listOf("Entries with pain" to "3", "Average pain rating" to "1.6"), facts)
+        assertEquals(AssistantTerminalStatus.VALIDATED, result.status)
+        assertEquals(listOf(LAST_WEEK, LAST_WEEK), askedPeriods)
+    }
+
+    @Test
+    fun testOnlyTheSymptomThatTheQuestionNamesIsAnswered() = runTest {
+        val noted = arrayOf("blood symptom" to "0", "mucus symptom" to "2")
+
+        assertEquals(listOf("mucus symptom" to "2"), askPoopSchedule("Was there mucus last week?", painfulEntries = null, *noted).second)
+        assertEquals(noted.toList(), askPoopSchedule("Any symptoms last week?", painfulEntries = null, *noted).second)
+    }
+
+    /** The entries, or another symptom, would look like an answer. */
+    @Test
+    fun testASymptomThatWasNeverRecordedHasNoAnswer() = runTest {
+        for (question in listOf("Did I have pain last week?", "How many painful poops did I have last week?", "Did I see blood last week?")) {
+            val (result, facts) = askPoopSchedule(question, painfulEntries = "0", "Average urgency rating" to "2.0", "mucus symptom" to "2", "Total entries recorded" to "7")
+
+            assertEquals(question, AssistantTerminalStatus.PARTIAL_SOURCE, result.status)
+            assertNull(question, facts)
+        }
+    }
+
+    @Test
+    fun testEntriesAreNotCountedWithAFilterThatTheAppDoesNotKnow() = runTest {
+        val (_, facts) = askPoopSchedule("Did I have pain last week?", painfulEntries = null, "Average pain rating" to "1.6")
+
+        assertEquals(listOf("Average pain rating" to "1.6"), facts)
+    }
+
+    @Test
+    fun testAComparisonOfPainCountsItsEntriesToo() = runTest {
+        val (result, facts) = askPoopSchedule("Did I have more pain than last week?", painfulEntries = "3", "Average urgency rating" to "2.0", "Average pain rating" to "1.6")
+
+        assertEquals("Your average pain rating was the same so far this week as last week: 1.6. Entries with pain: 3 in both periods.", result.finalOrEscapedText)
+        assertNull("The model is not needed", facts)
+    }
+
+    /**
+     * Asks Poop Schedule, which has [recorded] for last week and counts [painfulEntries]. Null if it doesn't know that filter.
+     * Returns the facts that the model gets, or null if it isn't asked.
+     */
+    private suspend fun askPoopSchedule(
+        question: String,
+        painfulEntries: String?,
+        vararg recorded: Pair<String, String>,
+    ): Pair<AssistantTerminalResult, List<Pair<String, String>>?> {
+        var facts: List<Pair<String, String>>? = null
+        askedPeriods.clear()
+        val orchestrator = AssistantOrchestratorV2(
+            engine = object : LlmEngine by fakeEngine {
+                override fun generate(request: InsightRequest): Flow<String> {
+                    facts = request.facts.map { it.label to it.value }
+                    return flowOf(request.facts.joinToString(" ") { "${it.label}: ${it.value}." })
+                }
+            },
+            historyRepository = historyRepository,
+            accessPolicy = accessPolicy,
+            residencyCoordinator = residencyCoordinator,
+            factProviderQuery = { _, query ->
+                askedPeriods += query.period
+                val filter = query.filters.singleOrNull()
+                val answers = if (filter == null) recorded.toList() else listOf("Total entries recorded" to (painfulEntries ?: "7"))
+                filter?.let { assertEquals("poop.symptom" to "pain", it.field to it.value) }
+                poopScheduleAnswer(query, answers, warning = "Unknown symptom filter: pain".takeIf { filter != null && painfulEntries == null })
+            },
+            now = { ZonedDateTime.parse("2026-12-22T09:00-05:00[America/Toronto]") },
+        )
+        return orchestrator.executeTurn(yesterdayRequest.copy(requestId = "req-$question", question = question)) {} to facts
+    }
+
+    /** Of [answers], only those with a metric that is asked for. */
+    private fun poopScheduleAnswer(query: AggregateQuery, answers: List<Pair<String, String>>, warning: String?) = ProviderFactsResult(
+        sourceApp = AppSource.POOP_SCHEDULE,
+        facts = answers.mapNotNull { (label, value) ->
+            val metric = when {
+                label.endsWith("rating") -> MetricId.POOP_RATING_AVERAGES
+                label.endsWith("symptom") -> MetricId.POOP_SYMPTOM_COUNTS
+                else -> MetricId.POOP_ENTRY_COUNT
+            }
+            FactEvidence(
+                factId = "fact $label",
+                sourceApp = AppSource.POOP_SCHEDULE,
+                sourceContractVersion = 2,
+                metricId = metric.wireName,
+                displayLabel = label,
+                displayValue = value,
+                timezone = "UTC",
+                asOfTime = 1000L,
+                sourceRevision = "rev-1",
+            ).takeIf { metric in query.metrics }
+        },
+        revision = "rev-1",
+        asOfTime = 1000L,
+        timezone = "UTC",
+        warnings = listOfNotNull(warning),
+    )
+
+    @Test
     fun testAComparisonIsAnsweredFromBothPeriodsWithoutTheModel() = runTest {
         val (result, events) = compareWithLastWeek { query -> cannsheetAnswer(entries = if (query.period == THIS_WEEK) "6" else "13") }
 

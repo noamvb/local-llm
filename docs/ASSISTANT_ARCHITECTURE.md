@@ -144,6 +144,13 @@ Source-specific rules include:
 - Poop Schedule can answer from non-archived completed local records using approved
   descriptive aggregates. A local note search may return only a count and a validated
   read-only navigation target, never notes or snippets.
+- Poop Schedule rates pain, urgency and straining, and notes blood, mucus and incomplete
+  evacuation. It gives all symptoms of a metric at once, so LocalLLM keeps the facts about the
+  ones that a question names. If there are none, it uses no other fact from Poop Schedule either.
+  "Symptoms" in general are all six. `Symptom` has the words for each.
+- A rating does not say how often there was any pain or straining. LocalLLM asks for those
+  entries with the filter `poop.symptom` and names the fact "Entries with pain". There is no
+  such filter for urgency.
 - Exact dates and a named Cannsheet product require explicit wording. Inactivity is used
   only when explicitly requested.
 - Medical, diagnostic, causal, treatment, advice, write-shaped, raw-row, and unsupported
