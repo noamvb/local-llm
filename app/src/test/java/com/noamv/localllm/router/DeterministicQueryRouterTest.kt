@@ -188,6 +188,70 @@ class DeterministicQueryRouterTest {
     }
 
     @Test
+    fun testAverageTimeAsksHowLongItTakes() {
+        for (question in listOf(
+            "What was my average time on the toilet last week?",
+            "What was my average time?",
+            "What's the average time I spend on the toilet?",
+            "What is my mean time in the bathroom?",
+            "How much time did I spend on the toilet yesterday?",
+            "What is my usual time on the toilet?",
+            "What was my average toilet time in November?",
+            "What is the time per visit?",
+            "Was my average time on the toilet between 1 and 10 December higher than usual?",
+        )) {
+            assertEquals(question, listOf(MetricId.POOP_AVERAGE_DURATION), queryInPoopSchedule(question).metrics)
+        }
+        assertEquals(
+            listOf(MetricId.POOP_AVERAGE_DURATION, MetricId.POOP_ENTRY_COUNT, MetricId.POOP_ACTIVE_DAYS),
+            (routeInPoopSchedule("What is my average poop time?", allowCrossApp = false) as RouterDecision.Query).query.metrics,
+        )
+    }
+
+    /** True for the old code too. With the interval alone, the model counts entries, and the answer check refuses that. */
+    @Test
+    fun testAverageTimeBetweenEntriesIsNotHowLongItTakes() {
+        for (question in listOf("What was the average time between visits last week?", "How much time is there between visits?")) {
+            assertEquals(question, listOf(MetricId.POOP_AVERAGE_INTERVAL, MetricId.POOP_TIME_BAND_COUNTS), queryInPoopSchedule(question).metrics)
+        }
+    }
+
+    @Test
+    fun testAverageTimeNextToSmokingIsNotTheTimeOfDayOfSmoking() {
+        val query = queryInPoopSchedule("Is my average time on the toilet up when I smoke and poop?")
+        assertEquals(listOf(AppSource.CANNSHEET, AppSource.POOP_SCHEDULE), query.sources)
+        assertTrue(MetricId.POOP_AVERAGE_DURATION in query.metrics)
+        assertFalse(MetricId.CANNSHEET_TIME_BAND_COUNTS in query.metrics)
+    }
+
+    /** Mostly true for the old code too. This keeps the rule for lengths of time from taking these over. */
+    @Test
+    fun testTheTimeOfDayIsNotALengthOfTime() {
+        for (question in listOf(
+            "What time do I usually go?",
+            "On average what time do I go?",
+            "What is the average time I go?",
+            "What is the average time I usually go to the bathroom?",
+            "What is my average time of day?",
+            "What is my usual time?",
+            "What is my average start time?",
+            "What time was I last in the bathroom?",
+            "When was the last time in the bathroom?",
+            "Do I go more in the morning?",
+        )) {
+            val metrics = queryInPoopSchedule(question).metrics
+            assertTrue(question, MetricId.POOP_TIME_BAND_COUNTS in metrics)
+            assertFalse(question, MetricId.POOP_AVERAGE_DURATION in metrics)
+        }
+        // This one asks for both.
+        val both = queryInPoopSchedule("At what time of day is my average time on the toilet highest?").metrics
+        assertEquals(setOf(MetricId.POOP_AVERAGE_DURATION, MetricId.POOP_TIME_BAND_COUNTS), both.toSet())
+        // Cannsheet records no durations. Its answers stay as they were.
+        val cannsheet = (DeterministicQueryRouter.route("What was my average time last week?", TODAY).decision as RouterDecision.Query).query
+        assertEquals(listOf(MetricId.CANNSHEET_TIME_BAND_COUNTS), cannsheet.metrics)
+    }
+
+    @Test
     fun testAQuestionAboutBothAppsAsksBoth() {
         for (question in listOf(
             "Do I go more often when I smoke?",

@@ -1,5 +1,30 @@
 # Handoff
 
+## Average time (23 Dec 2026)
+
+"What was my average time on the toilet?" was answered with the entries in the morning, afternoon,
+evening and night. Every question with "time" was about the time of day. Now "my average time",
+"time on the toilet" and "how much time" ask Poop Schedule for the average duration alone. "What
+time do I usually go?" and "the average time I go" are still about the time of day. Questions that
+only Cannsheet answers are unchanged, and so are the contract and the client copy.
+
+"The average time between visits" still gets the time of day next to the interval. With the interval
+alone, the model often wrote "you have two entries", which no fact says, and the answer check
+refused 9 of 12 answers about two entries.
+
+Checked, on a Linux machine:
+
+- `./gradlew testDebugUnitTest assembleDebug lintDebug`: **PASS**; 408 app and 45 client tests,
+  0 lint errors. An init script outside the repository fetched Robolectric's files from a mirror.
+- `bash scripts/localllm_v1_client.sh check-local` and `git diff --check`: **PASS**.
+- Three of the four new tests fail on the old code. The fourth keeps the time between visits.
+- 88 answers by the model on a computer, to five questions about five sets of made-up entries,
+  counted by Poop Schedule 2.0.1. All numbers and units are right. The answer check refused 3 of
+  them, all to "What was my average time on the toilet last week?" (40 answers): the model had added
+  "This average was calculated based on the recorded data", which names no fact.
+
+Not checked: anything on a phone.
+
 ## 0.3.9 (23 Dec 2026)
 
 Version 0.3.9 (20) names the unit of a length of time, see below (#66). #67 raised the version. The
@@ -42,7 +67,8 @@ Not fixed here:
 
 - The answer check compares the number and not the unit, so "5 hours" would pass for 5 minutes. The
   model did not write that in any answer.
-- "What was my average time on the toilet?" is taken for a question about the time of day.
+- "What was my average time on the toilet?" is taken for a question about the time of day. Fixed
+  later, see "Average time" above.
 
 ## 0.3.8 (23 Dec 2026)
 
