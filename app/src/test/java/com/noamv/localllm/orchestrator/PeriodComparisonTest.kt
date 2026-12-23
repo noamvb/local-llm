@@ -187,9 +187,9 @@ class PeriodComparisonTest {
 
         assertEquals(
             listOf(
-                "Consumption entries recorded, this week" to "6",
+                "Consumption entries recorded, so far this week" to "6",
                 "Consumption entries recorded, last week" to "13",
-                "Days with activity, this week" to "2 of 2",
+                "Days with activity, so far this week" to "2 of 2",
                 "Days with activity, last week" to "4 of 7",
             ),
             answer.facts.map { it.displayLabel to it.displayValue },

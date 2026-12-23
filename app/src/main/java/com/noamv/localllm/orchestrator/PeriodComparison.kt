@@ -164,9 +164,9 @@ internal class PeriodComparison(question: String, query: AggregateQuery, private
 
     private fun FactEvidence.named(period: NamedPeriod, metric: MetricId): FactEvidence = when {
         metric == MetricId.CANNSHEET_INVENTORY_REMAINING -> this
-        // An app leaves out a unit that the label has already, as in "Average interval, the last 30 days".
-        unit in SECONDS -> copy(displayLabel = "$displayLabel, ${period.name}", displayValue = value(this), unit = null)
-        else -> copy(displayLabel = "$displayLabel, ${period.name}")
+        // An app leaves out a unit that the label has already, as in "Average interval, in the last 30 days".
+        unit in SECONDS -> copy(displayLabel = "$displayLabel, ${period.phrase}", displayValue = value(this), unit = null)
+        else -> copy(displayLabel = "$displayLabel, ${period.phrase}")
     }
 
     /** In the order of the app, also where only one period has a part of the entries. */

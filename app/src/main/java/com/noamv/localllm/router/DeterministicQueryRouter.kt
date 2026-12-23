@@ -68,13 +68,16 @@ internal object DeterministicQueryRouter {
         Pattern.CASE_INSENSITIVE,
     )
 
-    /** Not "straining" */
+    // Not "straining" and "potty"
     private val STRAIN = Regex("\\bstrains?\\b")
+    private val POT = Regex("\\bpot\\b")
     private val SMOKING = Regex("\\b(?:smok\\w*|vap(?:e|es|ed|ing))\\b")
 
     /** What only Cannsheet records, besides smoking. "Did I spend longer on the toilet?" is about time. */
     private val PURCHASES = Regex("^(?!.*\\b(?:time|minutes?|hours?|long|longer|toilet|bathroom)\\b).*\\b(?:spen[dt]|spending)\\b|\\b(?:buy|buying|bought|purchase[sd]?)\\b")
 
+    /** "How do my smoking and my poops compare this month?" compares the apps, not two periods. */
+    private val COMPARES_EACH_OTHER = Regex("\\bcompar\\w*\\b(?!.*\\b(?:to|with|than|versus|vs|against)\\b)")
     private val TIME_SPENT = Regex("\\b(?:spen[dt]|spending|takes?|took)\\b.*\\btime\\b|\\btime\\b.*\\b(?:spen[dt]|spending|takes?|took)\\b")
 
     /** Next to cannabis, "Did I go more?" asks for Poop Schedule, but "Did it go up?" and "Did I go through more?" do not. */
@@ -112,7 +115,7 @@ internal object DeterministicQueryRouter {
         val mentionsCannabis = lower.contains("cannabis") || lower.contains("weed") ||
             lower.contains("flower") || lower.contains("cart") ||
             STRAIN.containsMatchIn(lower) || lower.contains("thc") || lower.contains("cannsheet") ||
-            lower.contains("dispensary") || lower.contains("pot")
+            lower.contains("dispensary") || POT.containsMatchIn(lower)
         val mentionsDigestive = lower.contains("poop") || lower.contains("bowel") ||
             lower.contains("stool") || lower.contains("bristol") || lower.contains("digestive") ||
             lower.contains("defecat")
@@ -257,10 +260,10 @@ internal object DeterministicQueryRouter {
             }
         }
 
-        // 7. Comparison. "Compare my cannabis and bowel habits" compares the apps, not two periods.
+        // 7. Comparison
         val isAboutChange = if (named != null) named.isBefore else PeriodParser.asksForChange(trimmed)
         val comparison = when {
-            isStashAlone || (isAboutChange && isAboutBoth && lower.contains("compar")) -> null
+            isStashAlone || (isAboutChange && isAboutBoth && COMPARES_EACH_OTHER.containsMatchIn(lower)) -> null
             named?.comparedWith != null -> ComparedPeriods(named.period, named.comparedWith)
             isAboutChange -> PeriodParser.withPeriodBefore(period, today)
             else -> null
