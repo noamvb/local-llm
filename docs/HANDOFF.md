@@ -1,11 +1,24 @@
 # Handoff
 
+## 0.3.9 (23 Dec 2026)
+
+Version 0.3.9 (20) names the unit of a length of time, see below (#66). #67 raised the version. The
+contract and the client copy are unchanged, so no other app needs an update.
+
+Checked:
+
+- CI on `6ec8381`, the released commit: **PASS**; unit tests, lint and the debug build.
+- The [public APK](https://github.com/noamvb/local-llm/releases/tag/v0.3.9): checksum, package,
+  version code 20, the same signer as 0.3.8, and the new code is in it.
+
+Not checked: anything on a phone.
+
 ## Units of time (23 Dec 2026)
 
 "How long did I take last week?" was answered with "an average duration of 5". Poop Schedule sends
 "5" and "minutes" apart, and LocalLLM gave the model only the number. Now it gets "5 minutes", also
 when it is reminded of an earlier answer. Saved facts and comparisons stay as they were, and the
-contract and the client copy are unchanged, so no other app needs an update.
+contract and the client copy are unchanged. Released as 0.3.9 (20).
 
 Checked, on a Linux machine:
 
