@@ -22,6 +22,7 @@ the staged compatibility and release gates below are complete.
    claims correlation, causation, medical meaning, or behavioral effect.
 5. The model writes language only. Providers calculate facts; deterministic code selects
    sources, validates the query, and validates every terminal sentence against cited facts.
+   It also words the answers that compare two periods, without the model.
 6. LocalLLM alone owns durable assistant history and its deletion. History stays on the
    device, is excluded from backup and transfer, has no export path, and persists until the
    owner deletes a conversation or clears all history.
@@ -127,12 +128,19 @@ Source-specific rules include:
   or in history, whatever time it names.
 - `PeriodParser` turns the time a question names into a period. "Last week" and "this month"
   are calendar periods, with weeks from Monday to Sunday; "the last week" counts back from
-  today. A weekday, or a date or month without a year, is the most recent one. If a question
-  compares two periods, the first one counts. Without a time, the period is the last 30 days.
+  today. A weekday, or a date or month without a year, is the most recent one. Without a time,
+  the period is the last 30 days.
+- A question can compare two periods, also if it names only one. "More than last week?" compares
+  this week with it, and "more last week?" compares it with the week before. Without a time, the
+  last 30 days are compared with the 30 days before. More than two periods are asked back.
+  `compared-periods.tsv`, next to the tests, has the expected reading of 275 questions.
 - A time without clear dates, such as "last spring" or "before November", is asked back. A
   time in the future is unsupported.
 - The prompt leaves out a period given as dates. The model would repeat the dates, and no
   fact supports them.
+- Smoking, buying and spending are recorded only in Cannsheet. Such a question from Poop
+  Schedule needs the owner's choice of both apps, and then goes to Cannsheet alone. "Do I go
+  more when I smoke?" is about both.
 - Poop Schedule can answer from non-archived completed local records using approved
   descriptive aggregates. A local note search may return only a count and a validated
   read-only navigation target, never notes or snippets.
@@ -159,6 +167,12 @@ IDs. Validation occurs before a terminal success is persisted:
 - output respects maximum token and word limits;
 - prompt leakage, refusal text, health/causal/advice language, malformed output,
   unsupported navigation, control characters, and bidirectional spoofing fail validation.
+
+An answer that compares two periods is not generated. LocalLLM asks each provider once per
+period, and `PeriodComparison` words the answer from both sets of facts. It says which of two
+values from the same provider is larger and calculates nothing, so it gives no difference and no
+percentage. The query's `comparison` stays unused. The labels of the saved facts name their
+period, the saved period reads `<period> vs <period>`, and there is no model version.
 
 Data-quality caveats are app-rendered and are not delegated to the model. Highlights and
 comparison cards buffer and validate the terminal result before display. Only an open

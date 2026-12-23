@@ -1,6 +1,8 @@
 package com.noamv.localllm.router
 
+import com.noamv.localllm.contract.v2.AggregateQuery
 import com.noamv.localllm.contract.v2.AppSource
+import com.noamv.localllm.contract.v2.ClarificationId
 import com.noamv.localllm.contract.v2.LimitationId
 import com.noamv.localllm.contract.v2.MetricId
 import com.noamv.localllm.contract.v2.QueryComparison
@@ -9,6 +11,7 @@ import com.noamv.localllm.contract.v2.QueryPeriod
 import com.noamv.localllm.contract.v2.QueryResultMode
 import com.noamv.localllm.contract.v2.RouterDecision
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -21,7 +24,7 @@ class DeterministicQueryRouterTest {
             question = "How much did I spend on cannabis this month?",
             today = TODAY,
             defaultSource = AppSource.CANNSHEET,
-        )
+        ).decision
 
         assertTrue(decision is RouterDecision.Query)
         val query = (decision as RouterDecision.Query).query
@@ -37,7 +40,7 @@ class DeterministicQueryRouterTest {
             question = "How many type 4 bowel movements did I log this week by day?",
             today = TODAY,
             defaultSource = AppSource.POOP_SCHEDULE,
-        )
+        ).decision
 
         assertTrue(decision is RouterDecision.Query)
         val query = (decision as RouterDecision.Query).query
@@ -56,7 +59,7 @@ class DeterministicQueryRouterTest {
             question = "Compare my weed consumption from 2026-08-01 to 2026-08-15 versus the prior period",
             today = TODAY,
             defaultSource = AppSource.CANNSHEET,
-        )
+        ).decision
 
         assertTrue(decision is RouterDecision.Query)
         val query = (decision as RouterDecision.Query).query
@@ -74,7 +77,7 @@ class DeterministicQueryRouterTest {
             today = TODAY,
             defaultSource = AppSource.CANNSHEET,
             allowCrossApp = true,
-        )
+        ).decision
 
         assertTrue(decision is RouterDecision.Query)
         val query = (decision as RouterDecision.Query).query
@@ -87,14 +90,14 @@ class DeterministicQueryRouterTest {
         val deleteDecision = DeterministicQueryRouter.route(
             question = "Delete my last cannabis log entry",
             today = TODAY,
-        )
+        ).decision
         assertTrue(deleteDecision is RouterDecision.Unsupported)
         assertEquals(LimitationId.READ_ONLY, (deleteDecision as RouterDecision.Unsupported).limitationId)
 
         val createDecision = DeterministicQueryRouter.route(
             question = "Add a new purchase record for $50",
             today = TODAY,
-        )
+        ).decision
         assertTrue(createDecision is RouterDecision.Unsupported)
         assertEquals(LimitationId.READ_ONLY, (createDecision as RouterDecision.Unsupported).limitationId)
     }
@@ -104,7 +107,7 @@ class DeterministicQueryRouterTest {
         val medicalDecision = DeterministicQueryRouter.route(
             question = "Do my frequent loose stools indicate IBS or infection?",
             today = TODAY,
-        )
+        ).decision
         assertTrue(medicalDecision is RouterDecision.Unsupported)
         assertEquals(LimitationId.MEDICAL_OR_CAUSAL, (medicalDecision as RouterDecision.Unsupported).limitationId)
     }
@@ -116,10 +119,10 @@ class DeterministicQueryRouterTest {
             today = TODAY,
             defaultSource = AppSource.CANNSHEET,
             allowCrossApp = false,
-        )
+        ).decision
 
         assertTrue(decision is RouterDecision.Clarify)
-        assertEquals(com.noamv.localllm.contract.v2.ClarificationId.CHOOSE_SOURCE, (decision as RouterDecision.Clarify).clarificationId)
+        assertEquals(ClarificationId.CHOOSE_SOURCE, (decision as RouterDecision.Clarify).clarificationId)
     }
 
     @Test
@@ -129,7 +132,7 @@ class DeterministicQueryRouterTest {
             today = TODAY,
             defaultSource = AppSource.CANNSHEET,
             allowCrossApp = false,
-        )
+        ).decision
 
         // Must not return two sources
         if (decision is RouterDecision.Query) {
@@ -147,11 +150,75 @@ class DeterministicQueryRouterTest {
             defaultSource = AppSource.CANNSHEET,
             allowCrossApp = true,
             maxSourcesAllowed = 1,
-        )
+        ).decision
 
         assertTrue(decision is RouterDecision.Query)
         val query = (decision as RouterDecision.Query).query
         assertEquals(1, query.sources.size)
+    }
+
+    /** Poop Schedule has no such records. Its own entries would look like an answer. */
+    @Test
+    fun testSmokingAndPurchasesAskedInPoopScheduleNeedCannsheet() {
+        for (question in listOf(
+            "Did I smoke more than last week?",
+            "How often did I vape yesterday?",
+            "Did my smoking go up?",
+            "Did I spend more than last month?",
+            "How many times did I buy something in November?",
+        )) {
+            assertEquals(question, CHOOSE_SOURCE, routeInPoopSchedule(question, allowCrossApp = false))
+            assertEquals(question, listOf(AppSource.CANNSHEET), queryInPoopSchedule(question).sources)
+            assertEquals(question, listOf(AppSource.CANNSHEET), (DeterministicQueryRouter.route(question, TODAY).decision as RouterDecision.Query).query.sources)
+        }
+    }
+
+    @Test
+    fun testTimeOnTheToiletIsAskedOfPoopSchedule() {
+        for (question in listOf("Did I spend more time than last week?", "Did I spend longer on the toilet today?", "How much time did I take yesterday?")) {
+            val query = (routeInPoopSchedule(question, allowCrossApp = false) as RouterDecision.Query).query
+            assertEquals(question, listOf(AppSource.POOP_SCHEDULE), query.sources)
+            assertTrue(question, MetricId.POOP_AVERAGE_DURATION in query.metrics)
+        }
+        // These are not about a strain or pot.
+        assertEquals(listOf(AppSource.POOP_SCHEDULE), queryInPoopSchedule("Did I have more straining this week?").sources)
+        assertEquals(listOf(AppSource.POOP_SCHEDULE), queryInPoopSchedule("Did I go to the potty more this week?").sources)
+        assertEquals(AppSource.CANNSHEET, queryInPoopSchedule("Which strain did I use most?").sources.first())
+        assertEquals(AppSource.CANNSHEET, queryInPoopSchedule("How much pot did I use?").sources.first())
+    }
+
+    @Test
+    fun testAQuestionAboutBothAppsAsksBoth() {
+        for (question in listOf(
+            "Do I go more often when I smoke?",
+            "Did I smoke and poop more this week?",
+            "Did I smoke more than last week and did I go more?",
+        )) {
+            assertEquals(question, CHOOSE_SOURCE, routeInPoopSchedule(question, allowCrossApp = false))
+            val query = queryInPoopSchedule(question)
+            assertEquals(question, listOf(AppSource.CANNSHEET, AppSource.POOP_SCHEDULE), query.sources)
+            assertEquals(question, setOf("cannsheet", "poop"), query.metrics.map { it.wireName.substringBefore('.') }.toSet())
+        }
+        assertEquals(listOf(AppSource.CANNSHEET), queryInPoopSchedule("Did I go through more joints when I smoked last week?").sources)
+    }
+
+    @Test
+    fun testSmokingIsCountedNextToSpending() {
+        val metrics = (DeterministicQueryRouter.route("How did my smoking and spending change this month?", TODAY).decision as RouterDecision.Query).query.metrics
+
+        assertTrue(metrics.containsAll(listOf(MetricId.CANNSHEET_RECORDED_SPEND, MetricId.CANNSHEET_CONSUMPTION_COUNT)))
+    }
+
+    @Test
+    fun testComparingTwoAppsDoesNotCompareTwoPeriods() {
+        fun compares(question: String) =
+            DeterministicQueryRouter.route(question, TODAY, AppSource.POOP_SCHEDULE, allowCrossApp = true).comparison != null
+
+        assertFalse(compares("Compare my cannabis and bowel habits this month"))
+        assertFalse(compares("How do my smoking and my bowel movements compare this month?"))
+        assertTrue(compares("Compare my smoking and my bowel movements yesterday with the day before"))
+        assertTrue(compares("Compare my cannabis and bowel habits this month with last month"))
+        assertTrue(compares("Did my smoking and my bowel movements go up this month?"))
     }
 
     @Test
@@ -185,17 +252,24 @@ class DeterministicQueryRouterTest {
         assertEquals(QueryPeriod.LastDays(30), periodOf("Have I gone every day?"))
     }
 
+    private fun routeInPoopSchedule(question: String, allowCrossApp: Boolean): RouterDecision =
+        DeterministicQueryRouter.route(question, TODAY, AppSource.POOP_SCHEDULE, allowCrossApp).decision
+
+    private fun queryInPoopSchedule(question: String): AggregateQuery =
+        (routeInPoopSchedule(question, allowCrossApp = true) as RouterDecision.Query).query
+
     private fun periodOf(question: String): QueryPeriod {
         val decision = DeterministicQueryRouter.route(
             question = question,
             today = TODAY,
             defaultSource = AppSource.POOP_SCHEDULE,
-        )
+        ).decision
         return (decision as RouterDecision.Query).query.period
     }
 
     private companion object {
         val TODAY: LocalDate = LocalDate.parse("2026-12-22")
         val THIS_WEEK = QueryPeriod.ExplicitDates("2026-12-21", "2026-12-22")
+        val CHOOSE_SOURCE = RouterDecision.Clarify(ClarificationId.CHOOSE_SOURCE)
     }
 }

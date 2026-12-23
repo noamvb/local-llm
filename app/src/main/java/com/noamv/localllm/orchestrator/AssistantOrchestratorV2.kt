@@ -22,7 +22,9 @@ import com.noamv.localllm.engine.LlmEngine
 import com.noamv.localllm.engine.ModelResidencyCoordinator
 import com.noamv.localllm.history.AssistantHistoryRepository
 import com.noamv.localllm.privacy.AssistantAccessPolicy
+import com.noamv.localllm.router.ComparedPeriods
 import com.noamv.localllm.router.DeterministicQueryRouter
+import com.noamv.localllm.router.RoutedQuestion
 import com.noamv.localllm.validation.SentenceCitationValidator
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -58,8 +60,8 @@ internal class AssistantOrchestratorV2(
         // 2. Routing
         onEvent(AssistantEvent(AssistantEventType.ROUTING, stage = "Determining query intent"))
         val today = now().toLocalDate()
-        val decision = if (request.fixedQuery != null) {
-            RouterDecision.Query(request.fixedQuery)
+        val routed = if (request.fixedQuery != null) {
+            RoutedQuestion(RouterDecision.Query(request.fixedQuery))
         } else {
             DeterministicQueryRouter.route(
                 question = request.question,
@@ -70,7 +72,7 @@ internal class AssistantOrchestratorV2(
             )
         }
 
-        return when (decision) {
+        return when (val decision = routed.decision) {
             is RouterDecision.Clarify -> {
                 onEvent(
                     AssistantEvent(
@@ -134,29 +136,15 @@ internal class AssistantOrchestratorV2(
                         stage = "Querying data providers",
                     ),
                 )
-
-                val allFacts = mutableListOf<FactEvidence>()
-                val allWarnings = mutableListOf<String>()
-                var latestAsOfTime = System.currentTimeMillis()
-
-                for (source in query.sources) {
-                    if (accessPolicy.isSourceQueryAllowed(source.name)) {
-                        val providerResult = factProviderQuery(source, query)
-                        allFacts.addAll(providerResult.facts)
-                        allWarnings.addAll(providerResult.warnings)
-                        if (providerResult.asOfTime > 0) {
-                            latestAsOfTime = maxOf(latestAsOfTime, providerResult.asOfTime)
-                        }
-                    }
+                if (routed.comparison != null) {
+                    return answerComparison(request, query, routed.comparison, onEvent)
                 }
+
+                val (allFacts, allWarnings, latestAsOfTime) = askProviders(query)
 
                 // If no facts returned
                 if (allFacts.isEmpty()) {
-                    val noFactsResult = AssistantTerminalResult(
-                        status = AssistantTerminalStatus.PARTIAL_SOURCE,
-                        finalOrEscapedText = "No data records found for the requested period.",
-                        limitations = allWarnings.distinct(),
-                    )
+                    val noFactsResult = noFactsResult(allWarnings)
                     val historyId = historyRepository.recordTurn(
                         threadId = request.threadId,
                         turnId = request.requestId,
@@ -287,6 +275,62 @@ internal class AssistantOrchestratorV2(
                 validationResult.copy(historyId = historyId)
             }
         }
+    }
+
+    private data class ProviderAnswers(val facts: List<FactEvidence>, val warnings: List<String>, val asOfTime: Long)
+
+    private suspend fun askProviders(query: AggregateQuery): ProviderAnswers {
+        val askedAt = System.currentTimeMillis()
+        val results = query.sources.filter { accessPolicy.isSourceQueryAllowed(it.name) }.map { factProviderQuery(it, query) }
+        return ProviderAnswers(
+            facts = results.flatMap { it.facts },
+            warnings = results.flatMap { it.warnings },
+            asOfTime = results.maxOfOrNull { it.asOfTime }?.coerceAtLeast(askedAt) ?: askedAt,
+        )
+    }
+
+    private fun noFactsResult(warnings: List<String>) = AssistantTerminalResult(
+        status = AssistantTerminalStatus.PARTIAL_SOURCE,
+        finalOrEscapedText = "No data records found for the requested period.",
+        limitations = warnings.distinct(),
+    )
+
+    /** Needs no model: a rule writes the answer from the counts of both periods. */
+    private suspend fun answerComparison(
+        request: AssistantTurnRequest,
+        query: AggregateQuery,
+        periods: ComparedPeriods,
+        onEvent: suspend (AssistantEvent) -> Unit,
+    ): AssistantTerminalResult {
+        val comparison = PeriodComparison(request.question, query, periods)
+        val (first, second) = comparison.queries.map { askProviders(it) }
+        val warnings = first.warnings + second.warnings
+        val answer = comparison.answer(first.facts, second.facts)
+        val result = if (answer == null) {
+            noFactsResult(warnings)
+        } else {
+            AssistantTerminalResult(
+                status = AssistantTerminalStatus.VALIDATED,
+                finalOrEscapedText = answer.text,
+                citations = answer.citations,
+                limitations = warnings.distinct(),
+            )
+        }
+        val historyId = historyRepository.recordTurn(
+            threadId = request.threadId,
+            turnId = request.requestId,
+            initiatingClient = request.initiatingClient,
+            question = request.question,
+            result = result,
+            citedFacts = answer?.facts.orEmpty(),
+            sources = query.sources,
+            // The apps read this text to show which days an answer covers.
+            period = "${periods.first.period} vs ${periods.second.period}",
+            asOfTime = second.asOfTime,
+            modelVersion = null,
+        )
+        if (answer != null) onEvent(AssistantEvent(AssistantEventType.COMPLETE))
+        return result.copy(historyId = historyId)
     }
 
     companion object {

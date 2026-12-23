@@ -772,6 +772,102 @@ class AssistantOrchestratorV2Test {
         assertEquals(listOf(AssistantTerminalStatus.VALIDATED, AssistantTerminalStatus.FAILED_VALIDATION), statuses)
     }
 
+    @Test
+    fun testAComparisonIsAnsweredFromBothPeriodsWithoutTheModel() = runTest {
+        val (result, events) = compareWithLastWeek { query -> cannsheetAnswer(entries = if (query.period == THIS_WEEK) "6" else "13") }
+
+        assertEquals(AssistantTerminalStatus.VALIDATED, result.status)
+        assertEquals("You recorded fewer consumption entries so far this week than last week: 6, compared with 13.", result.finalOrEscapedText)
+        assertEquals(AssistantEventType.COMPLETE, events.last())
+
+        val turn = savedComparison()
+        assertEquals(result.finalOrEscapedText, turn.resultText)
+        assertEquals("$THIS_WEEK vs $LAST_WEEK", turn.period)
+        assertEquals("ExplicitDates(start=2026-12-21, end=2026-12-22) vs ExplicitDates(start=2026-12-14, end=2026-12-20)", turn.period)
+        assertEquals(
+            listOf("Consumption entries recorded, so far this week" to "6", "Consumption entries recorded, last week" to "13"),
+            turn.citedFacts.map { it.displayLabel to it.displayValue },
+        )
+    }
+
+    @Test
+    fun testAComparisonSaysWhichPeriodIsMissing() = runTest {
+        val (result, _) = compareWithLastWeek { query ->
+            if (query.period == THIS_WEEK) {
+                cannsheetAnswer(entries = "6", warning = "Some entries may be missing")
+            } else {
+                cannsheetAnswer(entries = null, warning = "Query to CANNSHEET timed out or failed to connect")
+            }
+        }
+
+        assertEquals("There are no numbers from last week to compare with. Consumption entries so far this week: 6.", result.finalOrEscapedText)
+        assertEquals(listOf("Some entries may be missing", "Query to CANNSHEET timed out or failed to connect"), result.limitations)
+        assertEquals(listOf("6"), savedComparison().citedFacts.map { it.displayValue })
+    }
+
+    @Test
+    fun testAComparisonOfTwoEmptyPeriodsHasNoAnswer() = runTest {
+        val (result, events) = compareWithLastWeek { cannsheetAnswer(entries = null) }
+
+        assertEquals(AssistantTerminalStatus.PARTIAL_SOURCE, result.status)
+        assertEquals("No data records found for the requested period.", result.finalOrEscapedText)
+        assertFalse(AssistantEventType.COMPLETE in events)
+        assertEquals("$THIS_WEEK vs $LAST_WEEK", savedComparison().period)
+    }
+
+    private suspend fun compareWithLastWeek(
+        askCannsheet: (AggregateQuery) -> ProviderFactsResult,
+    ): Pair<AssistantTerminalResult, List<AssistantEventType>> {
+        val orchestrator = AssistantOrchestratorV2(
+            engine = object : LlmEngine by fakeEngine {
+                override fun generate(request: InsightRequest): Flow<String> = error("A comparison needs no model")
+            },
+            historyRepository = historyRepository,
+            accessPolicy = accessPolicy,
+            residencyCoordinator = residencyCoordinator,
+            factProviderQuery = { source, query ->
+                assertEquals(AppSource.CANNSHEET, source)
+                askCannsheet(query)
+            },
+            now = { ZonedDateTime.parse("2026-12-22T09:00-05:00[America/Toronto]") },
+        )
+        val request = AssistantTurnRequest(
+            requestId = "req-comparison",
+            threadId = "thread-comparison",
+            initiatingClient = "com.example.cannsheet",
+            question = "Did I smoke more than last week?",
+            defaultSource = AppSource.CANNSHEET,
+        )
+        val events = mutableListOf<AssistantEventType>()
+        return orchestrator.executeTurn(request) { events += it.eventType } to events
+    }
+
+    private suspend fun savedComparison(): HistoryTurnRecord =
+        historyRepository.getHistoryPage(HistoryQuery(threadId = "thread-comparison"), clientFilter = "com.example.cannsheet").turns.single()
+
+    private fun cannsheetAnswer(entries: String?, warning: String? = null) = ProviderFactsResult(
+        sourceApp = AppSource.CANNSHEET,
+        facts = listOfNotNull(
+            entries?.let {
+                FactEvidence(
+                    factId = "f1",
+                    sourceApp = AppSource.CANNSHEET,
+                    sourceContractVersion = 2,
+                    metricId = MetricId.CANNSHEET_CONSUMPTION_COUNT.wireName,
+                    displayLabel = "Consumption entries recorded",
+                    displayValue = it,
+                    timezone = "UTC",
+                    asOfTime = 1000L,
+                    sourceRevision = "rev-1",
+                )
+            },
+        ),
+        revision = "rev-1",
+        asOfTime = 1000L,
+        timezone = "UTC",
+        warnings = listOfNotNull(warning),
+    )
+
     private suspend fun periodForYesterdayAt(now: String): QueryPeriod {
         val orchestrator = AssistantOrchestratorV2(
             engine = fakeEngine,
@@ -809,6 +905,11 @@ class AssistantOrchestratorV2Test {
         val highMemCoordinator = ModelResidencyCoordinator { 4_000_000_000L } // 4 GB >= 2.5 GB threshold
         assertTrue(highMemCoordinator.canDualReside())
         assertFalse(highMemCoordinator.shouldUnloadOtherRoles(ModelRole.WRITER, setOf(ModelRole.ROUTER)))
+    }
+
+    private companion object {
+        val THIS_WEEK = QueryPeriod.ExplicitDates("2026-12-21", "2026-12-22")
+        val LAST_WEEK = QueryPeriod.ExplicitDates("2026-12-14", "2026-12-20")
     }
 }
 

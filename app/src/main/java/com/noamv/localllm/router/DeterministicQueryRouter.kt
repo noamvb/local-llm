@@ -16,6 +16,9 @@ import java.time.LocalDate
 import java.util.Locale
 import java.util.regex.Pattern
 
+/** What the router makes of a question. The query is for the first period of a [comparison]. */
+internal data class RoutedQuestion(val decision: RouterDecision, val comparison: ComparedPeriods? = null)
+
 /**
  * Deterministic rules-based query router.
  *
@@ -23,7 +26,7 @@ import java.util.regex.Pattern
  * Fast, 100% reproducible, zero memory overhead, and acts as the immediate fallback
  * or primary router for assistant turns.
  */
-object DeterministicQueryRouter {
+internal object DeterministicQueryRouter {
 
     private val WRITE_INTENT_PATTERN = Pattern.compile(
         "^\\s*(?:please\\s+)?(delete|remove|erase|clear|create|insert|save|update|modify|change|set)\\b|" +
@@ -65,6 +68,21 @@ object DeterministicQueryRouter {
         Pattern.CASE_INSENSITIVE,
     )
 
+    // Not "straining" and "potty"
+    private val STRAIN = Regex("\\bstrains?\\b")
+    private val POT = Regex("\\bpot\\b")
+    private val SMOKING = Regex("\\b(?:smok\\w*|vap(?:e|es|ed|ing))\\b")
+
+    /** What only Cannsheet records, besides smoking. "Did I spend longer on the toilet?" is about time. */
+    private val PURCHASES = Regex("^(?!.*\\b(?:time|minutes?|hours?|long|longer|toilet|bathroom)\\b).*\\b(?:spen[dt]|spending)\\b|\\b(?:buy|buying|bought|purchase[sd]?)\\b")
+
+    /** "How do my smoking and my poops compare this month?" compares the apps, not two periods. */
+    private val COMPARES_EACH_OTHER = Regex("\\bcompar\\w*\\b(?!.*\\b(?:to|with|than|versus|vs|against)\\b)")
+    private val TIME_SPENT = Regex("\\b(?:spen[dt]|spending|takes?|took)\\b.*\\btime\\b|\\btime\\b.*\\b(?:spen[dt]|spending|takes?|took)\\b")
+
+    /** Next to cannabis, "Did I go more?" asks for Poop Schedule, but "Did it go up?" and "Did I go through more?" do not. */
+    private val I_GO = Regex("\\b(?:i|me|i've|i'm) (?:\\w+ )?(?:go|going|went|gone)\\b(?! (?:to|up|down|back|through|over|without|with|for)\\b)")
+
     /** @param today the date on the phone, in the phone's own time zone */
     fun route(
         question: String,
@@ -72,43 +90,47 @@ object DeterministicQueryRouter {
         defaultSource: AppSource = AppSource.CANNSHEET,
         allowCrossApp: Boolean = false,
         maxSourcesAllowed: Int = if (allowCrossApp) 2 else 1,
-    ): RouterDecision {
+    ): RoutedQuestion {
         val trimmed = question.trim()
         val lower = trimmed.lowercase(Locale.ROOT)
 
         // 1. Guardrail checks
         if (RAW_EXPORT_PATTERN.matcher(lower).find()) {
-            return RouterDecision.Unsupported(LimitationId.RAW_DATA_UNAVAILABLE)
+            return RoutedQuestion(RouterDecision.Unsupported(LimitationId.RAW_DATA_UNAVAILABLE))
         }
 
         if (WRITE_INTENT_PATTERN.matcher(lower).find()) {
-            return RouterDecision.Unsupported(LimitationId.READ_ONLY)
+            return RoutedQuestion(RouterDecision.Unsupported(LimitationId.READ_ONLY))
         }
 
         if (MEDICAL_INTENT_PATTERN.matcher(lower).find()) {
-            return RouterDecision.Unsupported(LimitationId.MEDICAL_OR_CAUSAL)
+            return RoutedQuestion(RouterDecision.Unsupported(LimitationId.MEDICAL_OR_CAUSAL))
         }
 
         if (PROJECTION_PATTERN.matcher(lower).find()) {
-            return RouterDecision.Unsupported(LimitationId.PROJECTION_UNAVAILABLE)
+            return RoutedQuestion(RouterDecision.Unsupported(LimitationId.PROJECTION_UNAVAILABLE))
         }
 
         // 2. Determine Sources
         val mentionsCannabis = lower.contains("cannabis") || lower.contains("weed") ||
             lower.contains("flower") || lower.contains("cart") ||
-            lower.contains("strain") || lower.contains("thc") || lower.contains("cannsheet") ||
-            lower.contains("dispensary") || lower.contains("pot")
+            STRAIN.containsMatchIn(lower) || lower.contains("thc") || lower.contains("cannsheet") ||
+            lower.contains("dispensary") || POT.containsMatchIn(lower)
         val mentionsDigestive = lower.contains("poop") || lower.contains("bowel") ||
             lower.contains("stool") || lower.contains("bristol") || lower.contains("digestive") ||
             lower.contains("defecat")
+        val mentionsSmoking = SMOKING.containsMatchIn(lower)
+        val isAboutBoth = (mentionsCannabis || mentionsSmoking) &&
+            (mentionsDigestive || (defaultSource == AppSource.POOP_SCHEDULE && I_GO.containsMatchIn(lower)))
+        val needsCannsheet = mentionsSmoking || PURCHASES.containsMatchIn(lower)
 
         val sources = mutableListOf<AppSource>()
-        if (mentionsCannabis && mentionsDigestive) {
+        if (isAboutBoth) {
             if (allowCrossApp) {
                 sources.add(AppSource.CANNSHEET)
                 sources.add(AppSource.POOP_SCHEDULE)
             } else {
-                return RouterDecision.Clarify(ClarificationId.CHOOSE_SOURCE)
+                return RoutedQuestion(RouterDecision.Clarify(ClarificationId.CHOOSE_SOURCE))
             }
         } else if (mentionsCannabis) {
             sources.add(AppSource.CANNSHEET)
@@ -116,6 +138,10 @@ object DeterministicQueryRouter {
         } else if (mentionsDigestive) {
             sources.add(AppSource.POOP_SCHEDULE)
             if (allowCrossApp && maxSourcesAllowed > 1) sources.add(AppSource.CANNSHEET)
+        } else if (needsCannsheet && defaultSource == AppSource.POOP_SCHEDULE) {
+            // The entries of Poop Schedule would look like an answer. Asking Cannsheet instead needs the owner's choice.
+            if (!allowCrossApp) return RoutedQuestion(RouterDecision.Clarify(ClarificationId.CHOOSE_SOURCE))
+            sources.add(AppSource.CANNSHEET)
         } else {
             sources.add(defaultSource)
         }
@@ -123,27 +149,16 @@ object DeterministicQueryRouter {
         // 3. Determine Period
         val asked = PeriodParser.find(trimmed, today)
         val isAllTime = ALL_TIME_PATTERN.matcher(lower).find()
+        val named = (asked as? AskedPeriod.Known)?.takeUnless { isAllTime && COMPARED_PERIOD_PATTERN.matcher(lower).find() }
         val period = when {
-            asked is AskedPeriod.Known && !(isAllTime && COMPARED_PERIOD_PATTERN.matcher(lower).find()) -> asked.period
+            named != null -> named.period.period
             isAllTime -> QueryPeriod.AllTime
             lower.contains("24 hour") -> QueryPeriod.LastDays(1)
             lower.contains("90 days") || lower.contains("3 months") || lower.contains("quarter") -> QueryPeriod.LastDays(90)
             else -> QueryPeriod.LastDays(30)
         }
 
-        // 4. Comparison
-        val comparison = if (
-            lower.contains("compare") || lower.contains("compared to") ||
-            lower.contains("vs prior") || lower.contains("versus") ||
-            lower.contains("increase") || lower.contains("decrease") ||
-            lower.contains("trend") || lower.contains("change")
-        ) {
-            QueryComparison.PREVIOUS_EQUAL_PERIOD
-        } else {
-            QueryComparison.NONE
-        }
-
-        // 5. Groupings
+        // 4. Groupings
         val groupings = mutableListOf<QueryGrouping>()
         if (lower.contains("by day") || lower.contains("daily")) groupings.add(QueryGrouping.DAY)
         if (lower.contains("by week") || lower.contains("weekly")) groupings.add(QueryGrouping.WEEK)
@@ -154,7 +169,7 @@ object DeterministicQueryRouter {
         if (lower.contains("by colour") || lower.contains("by color")) groupings.add(QueryGrouping.COLOUR)
         if (lower.contains("by size")) groupings.add(QueryGrouping.SIZE)
 
-        // 6. Filters
+        // 5. Filters
         val filters = mutableListOf<QueryFilter>()
         val bristolMatcher = BRISTOL_TYPE_FILTER_PATTERN.matcher(lower)
         if (bristolMatcher.find()) {
@@ -169,7 +184,7 @@ object DeterministicQueryRouter {
             )
         }
 
-        // 7. Metrics
+        // 6. Metrics
         val metrics = mutableListOf<MetricId>()
         if (sources.contains(AppSource.CANNSHEET)) {
             if (Regex("\\bspend\\b").containsMatchIn(lower) || lower.contains("spent") || lower.contains("spending") || lower.contains("cost") || lower.contains("dollar") || lower.contains("price") || lower.contains("paid")) {
@@ -177,7 +192,7 @@ object DeterministicQueryRouter {
                 metrics.add(MetricId.CANNSHEET_RECORDED_SPEND_COVERAGE)
                 metrics.add(MetricId.CANNSHEET_PURCHASE_COUNT)
             }
-            if (lower.contains("purchase") || lower.contains("bought")) {
+            if (lower.contains("purchase") || lower.contains("bought") || Regex("\\bbuy").containsMatchIn(lower)) {
                 metrics.add(MetricId.CANNSHEET_PURCHASE_COUNT)
             }
             if (lower.contains("inventory") || lower.contains("remaining") || lower.contains("stash")) {
@@ -189,10 +204,10 @@ object DeterministicQueryRouter {
             if (lower.contains("weekday") || lower.contains("weekend") || lower.contains("day of week")) {
                 metrics.add(MetricId.CANNSHEET_WEEKDAY_COUNTS)
             }
-            if (lower.contains("product") || lower.contains("strain")) {
+            if (lower.contains("product") || STRAIN.containsMatchIn(lower)) {
                 metrics.add(MetricId.CANNSHEET_PRODUCT_LOG_COUNTS)
             }
-            if (metrics.isEmpty() || lower.contains("use") || lower.contains("smoke") || lower.contains("vape") || lower.contains("consumption") || lower.contains("hit") || lower.contains("session")) {
+            if (metrics.isEmpty() || lower.contains("use") || mentionsSmoking || lower.contains("consumption") || lower.contains("hit") || lower.contains("session")) {
                 metrics.add(MetricId.CANNSHEET_CONSUMPTION_COUNT)
                 metrics.add(MetricId.CANNSHEET_ACTIVE_DAYS)
             }
@@ -208,10 +223,10 @@ object DeterministicQueryRouter {
             if (lower.contains("size")) {
                 metrics.add(MetricId.POOP_SIZE_COUNTS)
             }
-            if (lower.contains("symptom") || lower.contains("pain") || lower.contains("urgency") || lower.contains("blood")) {
+            if (lower.contains("symptom") || lower.contains("pain") || lower.contains("urgency") || lower.contains("straining") || lower.contains("blood")) {
                 metrics.add(MetricId.POOP_SYMPTOM_COUNTS)
             }
-            if (lower.contains("duration") || lower.contains("long") || lower.contains("minutes")) {
+            if (lower.contains("duration") || lower.contains("long") || lower.contains("minutes") || TIME_SPENT.containsMatchIn(lower)) {
                 metrics.add(MetricId.POOP_AVERAGE_DURATION)
             }
             val betweenEntries = lower.contains("between") && !PeriodParser.BETWEEN_DAYS.containsMatchIn(lower)
@@ -224,7 +239,8 @@ object DeterministicQueryRouter {
             if (lower.contains("time") || lower.contains("morning") || lower.contains("evening") || lower.contains("night")) {
                 metrics.add(MetricId.POOP_TIME_BAND_COUNTS)
             }
-            if (metrics.isEmpty() || lower.contains("count") || lower.contains("times") || lower.contains("entry") || lower.contains("entries") || lower.contains("poop") || lower.contains("bowel")) {
+            val hasNoneYet = metrics.isEmpty() || (isAboutBoth && metrics.none { it.wireName.startsWith("poop.") })
+            if (hasNoneYet || lower.contains("count") || lower.contains("times") || lower.contains("entry") || lower.contains("entries") || lower.contains("poop") || lower.contains("bowel")) {
                 metrics.add(MetricId.POOP_ENTRY_COUNT)
                 metrics.add(MetricId.POOP_ACTIVE_DAYS)
             }
@@ -234,9 +250,23 @@ object DeterministicQueryRouter {
         val finalMetrics = metrics.distinct().take(8)
 
         // Another period would give a wrong answer. The stash alone is counted as it is now, whatever the time.
-        if (!isAllTime && finalMetrics != listOf(MetricId.CANNSHEET_INVENTORY_REMAINING)) {
-            if (asked == AskedPeriod.Unclear) return RouterDecision.Clarify(ClarificationId.CHOOSE_DATE)
-            if (asked == AskedPeriod.Future) return RouterDecision.Unsupported(LimitationId.PROJECTION_UNAVAILABLE)
+        val isStashAlone = finalMetrics == listOf(MetricId.CANNSHEET_INVENTORY_REMAINING)
+        if (!isAllTime && !isStashAlone) {
+            when (asked) {
+                AskedPeriod.Unclear -> return RoutedQuestion(RouterDecision.Clarify(ClarificationId.CHOOSE_DATE))
+                AskedPeriod.TooMany -> return RoutedQuestion(RouterDecision.Clarify(ClarificationId.SPLIT_REQUEST))
+                AskedPeriod.Future -> return RoutedQuestion(RouterDecision.Unsupported(LimitationId.PROJECTION_UNAVAILABLE))
+                is AskedPeriod.Known, null -> Unit
+            }
+        }
+
+        // 7. Comparison
+        val isAboutChange = if (named != null) named.isBefore else PeriodParser.asksForChange(trimmed)
+        val comparison = when {
+            isStashAlone || (isAboutChange && isAboutBoth && COMPARES_EACH_OTHER.containsMatchIn(lower)) -> null
+            named?.comparedWith != null -> ComparedPeriods(named.period, named.comparedWith)
+            isAboutChange -> PeriodParser.withPeriodBefore(period, today)
+            else -> null
         }
 
         // 8. Result Mode
@@ -253,12 +283,12 @@ object DeterministicQueryRouter {
             sources = sources.distinct().take(maxSourcesAllowed.coerceIn(1, 2)),
             metrics = finalMetrics,
             period = period,
-            comparison = comparison,
+            comparison = if (comparison != null && isAboutChange) QueryComparison.PREVIOUS_EQUAL_PERIOD else QueryComparison.NONE,
             groupings = groupings.distinct().take(3),
             filters = filters.take(4),
             resultMode = resultMode,
         )
 
-        return RouterDecision.Query(aggregateQuery)
+        return RoutedQuestion(RouterDecision.Query(aggregateQuery), comparison)
     }
 }

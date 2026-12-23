@@ -2,6 +2,34 @@
 
 Durable choices and the evidence behind them. Newest first.
 
+## 2026-12-23 — A rule words comparisons of two periods, not the model
+
+**Decision.** For "Did I smoke more than last week?", LocalLLM asks each provider once per
+period, and `PeriodComparison` words the answer: "You recorded fewer consumption entries so far
+this week than last week: 6, compared with 13." It only says which of two values from the same
+provider is larger. The contract is unchanged. The query's `comparison` stays unused, because
+neither provider reads it and a fact cannot say which of two periods it is for.
+
+**Why.** The model does not compare. It got the facts of both periods, each labelled with its
+period, and in 60 answers it repeated the numbers and never said which was larger. Four prompts
+that asked for the comparison helped, but two of their 80 answers were wrong, such as "one more
+entry" for 154 and 143. A rule is right each time, and it answers at once, also when no model is
+loaded.
+
+**Consequences.** These answers always sound the same, and give no difference and no percentage,
+which would be LocalLLM's own statistics. An unfinished week can be compared with a full one, so
+the answer says "so far this week" and lists the active days of both. The fixed queries of the
+daily summaries still ask for `PREVIOUS_EQUAL_PERIOD` and still get one period.
+
+## 2026-12-23 — Questions about smoking or purchases need Cannsheet
+
+**Decision.** Asked in Poop Schedule, a question about smoking, buying or spending is asked back
+as `CHOOSE_SOURCE`. If the owner allows both apps, only Cannsheet is asked.
+
+**Why.** Such a question was answered with the entries of Poop Schedule, which looked like an
+answer. Poop Schedule records neither. Asking Cannsheet without the owner's choice would break the
+rule of 2026-08-23 below.
+
 ## 2026-12-22 — A conversation belongs to one client, and a new turn keeps the earlier ones
 
 **Decision.** A history thread is identified by the initiating client and the thread ID
