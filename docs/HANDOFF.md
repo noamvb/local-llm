@@ -1,5 +1,30 @@
 # Handoff
 
+## Units of time (23 Dec 2026)
+
+"How long did I take last week?" was answered with "an average duration of 5". Poop Schedule sends
+"5" and "minutes" apart, and LocalLLM gave the model only the number. Now it gets "5 minutes", also
+when it is reminded of an earlier answer. Saved facts and comparisons stay as they were, and the
+contract and the client copy are unchanged, so no other app needs an update.
+
+Checked, on a Linux machine:
+
+- `./gradlew testDebugUnitTest assembleDebug lintDebug`: **PASS**; 404 app and 45 client tests,
+  0 lint errors. An init script outside the repository fetched Robolectric's files from a mirror.
+- `bash scripts/localllm_v1_client.sh check-local` and `git diff --check`: **PASS**.
+- Two of the three new tests fail on the old code. The third makes sure that counts get no unit.
+- 30 answers by the model on a computer, to two questions about five sets of made-up entries,
+  counted by Poop Schedule 2.0.1. All name the right unit: seconds, minutes, hours or days.
+- 44 comparison answers are the same as before.
+
+Not checked: anything on a phone.
+
+Not fixed here:
+
+- The answer check compares the number and not the unit, so "5 hours" would pass for 5 minutes. The
+  model did not write that in any answer.
+- "What was my average time on the toilet?" is taken for a question about the time of day.
+
 ## 0.3.8 (23 Dec 2026)
 
 Version 0.3.8 (19) answers questions about symptoms, see below (#63). #64 raised the version. The
@@ -265,7 +290,8 @@ Found on the way, not fixed here:
   Fixed in 0.3.6, see above.
 - Still refused: a sentence that names no fact, such as "This average is rising", and "This
   results in a total of 12", because "results in" counts as causal language.
-- The prompt gives no unit, so an average of 7 minutes becomes "an average duration of 7".
+- The prompt gives no unit, so an average of 7 minutes becomes "an average duration of 7". Fixed on
+  23 Dec, see "Units of time".
 
 ## Questions about the stash (22 Dec 2026)
 

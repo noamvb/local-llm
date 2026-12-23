@@ -772,6 +772,84 @@ class AssistantOrchestratorV2Test {
         assertEquals(listOf(AssistantTerminalStatus.VALIDATED, AssistantTerminalStatus.FAILED_VALIDATION), statuses)
     }
 
+    /** The apps send "5" and "minutes" apart. The model gets both, in every text that names the fact. */
+    @Test
+    fun testALengthOfTimeKeepsItsUnit() = runTest {
+        for ((value, unit, expected) in listOf(
+            Triple("45", "seconds", "45 seconds"),
+            Triple("1", "minutes", "1 minute"),
+            Triple("5", "minutes", "5 minutes"),
+            Triple("2.5", "hours", "2.5 hours"),
+            Triple("3.5", "days", "3.5 days"),
+        )) {
+            val fact = poopFact(MetricId.POOP_AVERAGE_DURATION, "Average duration", value, unit)
+
+            val (result, request) = answerFrom(listOf(fact), "How long did I take last week?")
+
+            assertEquals(listOf(expected), request?.facts?.map { it.value })
+            assertTrue(expected, request?.subject.orEmpty().contains("Average duration: $expected"))
+            assertEquals(expected, AssistantTerminalStatus.VALIDATED, result.status)
+            val saved = historyRepository.getHistoryPage(HistoryQuery(threadId = "t-units"), clientFilter = yesterdayRequest.initiatingClient).turns.maxBy { it.historyId }
+            assertEquals("The app adds the unit itself", listOf(value to unit), saved.citedFacts.map { it.displayValue to it.unit })
+        }
+    }
+
+    @Test
+    fun testAFollowUpKnowsTheUnitOfTheEarlierAnswer() = runTest {
+        val fact = poopFact(MetricId.POOP_AVERAGE_DURATION, "Average duration", "5", "minutes")
+        answerFrom(listOf(fact), "How long did I take last week?")
+
+        val (_, request) = answerFrom(listOf(fact), "And how long did I take yesterday?")
+
+        assertTrue(request?.subject.orEmpty(), request?.subject.orEmpty().contains("Prior verified facts cited: Average duration: 5 minutes"))
+    }
+
+    /** "Active logging days: 6 days" and "Average pain rating: 1.6 rating" say nothing more. */
+    @Test
+    fun testOnlyALengthOfTimeGetsItsUnit() = runTest {
+        val facts = listOf(
+            poopFact(MetricId.POOP_ENTRY_COUNT, "Total entries recorded", "7", "entries"),
+            poopFact(MetricId.POOP_ACTIVE_DAYS, "Active logging days", "6", "days"),
+            poopFact(MetricId.POOP_FREQUENCY_PER_WEEK, "Entries per week", "7.0", "entries/week"),
+        )
+
+        val (_, request) = answerFrom(facts, "How often did I poop last week?")
+
+        assertEquals(listOf("7", "6", "7.0"), request?.facts?.map { it.value })
+    }
+
+    private fun poopFact(metric: MetricId, label: String, value: String, unit: String) = FactEvidence(
+        factId = "fact $label",
+        sourceApp = AppSource.POOP_SCHEDULE,
+        metricId = metric.wireName,
+        displayLabel = label,
+        displayValue = value,
+        unit = unit,
+        timezone = "UTC",
+        asOfTime = 1000L,
+        sourceRevision = "rev-1",
+    )
+
+    /** Asks Poop Schedule, which has [facts]. Also returns what the model gets. The model repeats the facts. */
+    private suspend fun answerFrom(facts: List<FactEvidence>, question: String): Pair<AssistantTerminalResult, InsightRequest?> {
+        var asked: InsightRequest? = null
+        val orchestrator = AssistantOrchestratorV2(
+            engine = object : LlmEngine by fakeEngine {
+                override fun generate(request: InsightRequest): Flow<String> {
+                    asked = request
+                    return flowOf(request.facts.joinToString(" ") { "${it.label}: ${it.value}." })
+                }
+            },
+            historyRepository = historyRepository,
+            accessPolicy = accessPolicy,
+            residencyCoordinator = residencyCoordinator,
+            factProviderQuery = { _, _ -> ProviderFactsResult(sourceApp = AppSource.POOP_SCHEDULE, facts = facts, revision = "rev-1", asOfTime = 1000L, timezone = "UTC") },
+            now = { ZonedDateTime.parse("2026-12-22T09:00-05:00[America/Toronto]") },
+        )
+        val request = yesterdayRequest.copy(requestId = "req-$question-${facts.first().displayValue}", threadId = "t-units", question = question)
+        return orchestrator.executeTurn(request) {} to asked
+    }
+
     @Test
     fun testPainIsAnsweredWithTheEntriesThatHaveItAndItsRating() = runTest {
         val (result, facts) = askPoopSchedule("Did I have pain last week?", painfulEntries = "3", "Average urgency rating" to "2.0", "Average pain rating" to "1.6")

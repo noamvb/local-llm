@@ -163,6 +163,10 @@ evidence is never substituted.
 
 ## Grounded writing and terminal policy
 
+The apps send a length of time as a number and a unit. The writer gets both ("5 minutes"), and
+so do comparisons. Other units, such as "entries", are left out, because the names of the facts
+say them. `valueWithTimeUnit` has the rule.
+
 The writer returns structured sentences that cite fact IDs and deterministic limitation
 IDs. Validation occurs before a terminal success is persisted:
 
