@@ -11,7 +11,13 @@ Checked:
 - The [public APK](https://github.com/noamvb/local-llm/releases/tag/v0.3.9): checksum, package,
   version code 20, the same signer as 0.3.8, and the new code is in it.
 
-Not checked: anything on a phone.
+- On the owner's phone, updated over 0.3.7 with adb: the installed file is the public one and the
+  data was kept. In Poop Schedule 2.0.2, questions about pain, all symptoms, duration, the time
+  between entries and more pain than last week each got an answer. Lengths of time came with
+  minutes and hours. The averages of pain, duration and time between entries agree with the
+  entries in the history. Cannsheet 1.15.3 answered a question about yesterday. No crash.
+
+Not checked: a daily summary written by 0.3.9, and the switch for both apps on the phone.
 
 ## Units of time (23 Dec 2026)
 
@@ -30,7 +36,7 @@ Checked, on a Linux machine:
   counted by Poop Schedule 2.0.1. All name the right unit: seconds, minutes, hours or days.
 - 44 comparison answers are the same as before.
 
-Not checked: anything on a phone.
+Tried on the owner's phone with 0.3.9, see above.
 
 Not fixed here:
 
@@ -51,7 +57,7 @@ Checked:
 - 16 more answers by the model on a computer, about pain and smoking together, with facts from both
   apps: the right numbers, and none names a cause.
 
-Not checked: anything on a phone.
+0.3.8 itself was never on a phone. Its answers were tried there with 0.3.9, see above.
 
 ## Questions about symptoms (23 Dec 2026)
 
