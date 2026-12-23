@@ -158,7 +158,7 @@ internal class PeriodComparison(question: String, query: AggregateQuery, private
     private fun FactEvidence.named(period: NamedPeriod, metric: MetricId): FactEvidence = when {
         metric == MetricId.CANNSHEET_INVENTORY_REMAINING -> this
         // An app leaves out a unit that the label has already, as in "Average interval, in the last 30 days".
-        unit in SECONDS -> copy(displayLabel = "$displayLabel, ${period.phrase}", displayValue = value(this), unit = null)
+        unit in SECONDS_PER_UNIT -> copy(displayLabel = "$displayLabel, ${period.phrase}", displayValue = value(this), unit = null)
         else -> copy(displayLabel = "$displayLabel, ${period.phrase}")
     }
 
@@ -225,7 +225,6 @@ internal class PeriodComparison(question: String, query: AggregateQuery, private
         )
         val TOTALS = setOf(MetricId.CANNSHEET_CONSUMPTION_COUNT, MetricId.POOP_ENTRY_COUNT)
         val ACTIVE_DAYS = setOf(MetricId.CANNSHEET_ACTIVE_DAYS, MetricId.POOP_ACTIVE_DAYS)
-        val SECONDS = mapOf("seconds" to 1, "minutes" to 60, "hours" to 60 * 60, "days" to 24 * 60 * 60)
         val NUMBER = Regex("\\d[\\d,]*(?:\\.\\d+)?")
 
         fun prefix(source: AppSource) = if (source == AppSource.CANNSHEET) "cannsheet." else "poop."
@@ -239,17 +238,16 @@ internal class PeriodComparison(question: String, query: AggregateQuery, private
 
         fun amount(fact: FactEvidence?): BigDecimal {
             val number = fact?.displayValue?.let(NUMBER::find)?.value ?: return BigDecimal.ZERO
-            return BigDecimal(number.replace(",", "")) * BigDecimal(SECONDS[fact.unit] ?: 1)
+            return BigDecimal(number.replace(",", "")) * BigDecimal(SECONDS_PER_UNIT[fact.unit] ?: 1)
         }
 
         fun value(fact: FactEvidence?): String = when {
             fact == null -> "none"
             fact.metricId == MetricId.POOP_ACTIVE_DAYS.wireName && fact.denominator != null -> "${fact.displayValue} of ${fact.denominator}"
             fact.displayValue == "0" -> "none"
-            fact.unit in SECONDS -> "${fact.displayValue} ${if (fact.displayValue == "1") fact.unit?.removeSuffix("s") else fact.unit}"
             // "(across 5 of 5 purchases with recorded costs)" only matters if some have none.
             fact.metricId == MetricId.CANNSHEET_RECORDED_SPEND.wireName && fact.coveragePercent == 100 -> fact.displayValue.substringBefore(" (")
-            else -> fact.displayValue
+            else -> fact.valueWithTimeUnit()
         }
     }
 }

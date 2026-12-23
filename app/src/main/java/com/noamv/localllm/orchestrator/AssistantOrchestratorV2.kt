@@ -189,7 +189,7 @@ internal class AssistantOrchestratorV2(
                     facts = allFacts.map { fact ->
                         com.noamv.localllm.contract.Fact(
                             label = fact.displayLabel,
-                            value = fact.displayValue,
+                            value = fact.valueWithTimeUnit(),
                             note = fact.qualifier,
                         )
                     },
@@ -392,7 +392,7 @@ internal class AssistantOrchestratorV2(
                     sb.append("User: ").append(turn.question).append("\n")
                     if (turn.citedFacts.isNotEmpty()) {
                         sb.append("Prior verified facts cited: ")
-                            .append(turn.citedFacts.joinToString(", ") { "${it.displayLabel}: ${it.displayValue}" })
+                            .append(turn.citedFacts.joinToString(", ") { "${it.displayLabel}: ${it.valueWithTimeUnit()}" })
                             .append("\n")
                     }
                 }
@@ -407,7 +407,7 @@ internal class AssistantOrchestratorV2(
             sb.append("Available Grounded Facts:\n")
             facts.forEach { fact ->
                 sb.append("- [").append(fact.factId).append("] ")
-                    .append(fact.displayLabel).append(": ").append(fact.displayValue)
+                    .append(fact.displayLabel).append(": ").append(fact.valueWithTimeUnit())
                 if (fact.qualifier != null) sb.append(" (").append(fact.qualifier).append(")")
                 sb.append("\n")
             }
