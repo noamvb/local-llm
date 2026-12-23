@@ -32,7 +32,18 @@ internal class PeriodComparison(question: String, query: AggregateQuery, private
 
     private val question = question.lowercase(Locale.ROOT).replace(PERIOD_WORDS, " ")
     private val bristolType = query.filters.firstOrNull { it.field == "poop.bristol_type" }?.value
-    private val metrics = query.metrics.filterNot {
+
+    /** "Pain" in "Did I have more pain than last week?" It is rated, and not one of the symptoms that are only noted. */
+    private val ratings = if (AppSource.POOP_SCHEDULE in query.sources) RATING.findAll(this.question).map { it.value }.toSet() else emptySet()
+    private val askedMetrics = if (ratings.isEmpty()) {
+        query.metrics
+    } else {
+        listOf(MetricId.POOP_RATING_AVERAGES) +
+            query.metrics.filter { it != MetricId.POOP_SYMPTOM_COUNTS || NOTED_SYMPTOM.containsMatchIn(this.question) }
+    }
+
+    /** The model picks what matters from the facts it gets. A rule states them all, so it asks for fewer. */
+    private val metrics = askedMetrics.filterNot {
         when (it) {
             // The spend itself says how many purchases have a cost.
             MetricId.CANNSHEET_RECORDED_SPEND_COVERAGE -> true
@@ -40,9 +51,11 @@ internal class PeriodComparison(question: String, query: AggregateQuery, private
             MetricId.POOP_BRISTOL_TYPE_COUNTS -> bristolType != null
             // "How many times?" does not ask for the time of day.
             MetricId.CANNSHEET_TIME_BAND_COUNTS, MetricId.POOP_TIME_BAND_COUNTS -> !TIME_OF_DAY.containsMatchIn(this.question)
+            // "Is the time between entries getting longer?" does not ask how long one takes.
+            MetricId.POOP_AVERAGE_DURATION -> MetricId.POOP_AVERAGE_INTERVAL in query.metrics && !DURATION.containsMatchIn(this.question)
             else -> false
         }
-    }.plus(query.metrics.mapNotNull(::totalFor)).distinct()
+    }.plus(askedMetrics.mapNotNull(::totalFor)).distinct()
 
     /** What to ask the apps about the first and about the second period. */
     val queries: List<AggregateQuery> = listOf(
@@ -72,27 +85,31 @@ internal class PeriodComparison(question: String, query: AggregateQuery, private
     }
 
     private fun compare(source: AppSource, entries: String, first: List<FactEvidence>, second: List<FactEvidence>): List<Sentence> {
-        val lines = (first + second).distinctBy { it.factId }.map { fact ->
+        val lines = inOrder(first, second).map { fact ->
             Line(MetricId.fromWireName(fact.metricId), noun(fact, entries), first.find { it.factId == fact.factId }, second.find { it.factId == fact.factId })
         }
-        val (parts, main) = lines.partition { it.metric in PARTS }
+        // What the question asks for comes first, whatever the order of the app.
+        val (parts, main) = lines.filter { it.metric != MetricId.POOP_RATING_AVERAGES || ratings.any(it.noun::contains) }
+            .sortedBy { metrics.indexOf(it.metric) }
+            .partition { it.metric in PARTS }
         // The parts that the question names come first, also if there are none in either period.
         val asked = metrics.filter { it.wireName.startsWith(prefix(source)) }.flatMap { metric ->
             PARTS[metric]?.findAll(question).orEmpty().map { noun(metric, it.groupValues[1], entries) }.distinct().map { noun ->
                 parts.find { it.metric == metric && it.noun == noun } ?: Line(metric, noun)
             }
-        }
+        } + parts.filter { it.metric == MetricId.CANNSHEET_PRODUCT_LOG_COUNTS }
         val others = parts.filter { part -> asked.none { it.metric == part.metric } }
 
         if (first.isEmpty() || second.isEmpty()) {
             val (known, missing) = if (first.isEmpty()) periods.second to periods.first else periods.first to periods.second
-            return listOf(Sentence("There is nothing from ${missing.name} to compare with.", emptyList())) +
-                (asked + main + others).mapIndexed { index, line -> alone(line, known.takeIf { index == 0 }) }
+            // The app has no records, or could not read them.
+            return listOf(Sentence("There are no numbers from ${missing.name} to compare with.", emptyList())) +
+                (asked + main + others).mapIndexed { index, line -> alone(if (index > 0) line.overall() else line, known.takeIf { index == 0 }) }
         }
         val compared = (asked + main.filter { it.isInBoth && !it.isSingleDay })
             // Without entries, there were no active days either.
             .filterIndexed { index, line -> index == 0 || !line.isZero }
-            .mapIndexed { index, line -> compared(line, withPeriods = index == 0) }
+            .mapIndexed { index, line -> compared(if (index > 0) line.overall() else line, withPeriods = index == 0) }
         val onlyOne = main.filter { !it.isInBoth && it.metric != MetricId.POOP_FREQUENCY_PER_WEEK }
             .map { alone(it, if (it.first != null) periods.first else periods.second) }
         return compared + onlyOne + others.mapIndexed { index, line -> listed(line, withPeriods = compared.isEmpty() && index == 0) }
@@ -102,8 +119,10 @@ internal class PeriodComparison(question: String, query: AggregateQuery, private
     private fun compared(line: Line, withPeriods: Boolean): Sentence {
         val relation = amount(line.first).compareTo(amount(line.second))
         fun word(less: String, more: String, same: String) = if (relation < 0) less else if (relation > 0) more else same
+        // "2 of 2" active days are fewer than "4 of 7", but that says little.
+        if (line.metric in ACTIVE_DAYS && line.first?.denominator != line.second?.denominator) return listed(line, withPeriods)
         val statement = when (line.metric) {
-            MetricId.UNKNOWN -> return listed(line, withPeriods)
+            MetricId.CANNSHEET_PRODUCT_LOG_COUNTS, MetricId.UNKNOWN -> return listed(line, withPeriods)
             MetricId.CANNSHEET_RECORDED_SPEND, MetricId.POOP_RATING_AVERAGES ->
                 "Your ${line.noun} was ${word("lower", "higher", "the same")}"
             MetricId.POOP_AVERAGE_DURATION, MetricId.POOP_AVERAGE_INTERVAL ->
@@ -150,6 +169,20 @@ internal class PeriodComparison(question: String, query: AggregateQuery, private
         else -> copy(displayLabel = "$displayLabel, ${period.name}")
     }
 
+    /** In the order of the app, also where only one period has a part of the entries. */
+    private fun inOrder(first: List<FactEvidence>, second: List<FactEvidence>): List<FactEvidence> {
+        val all = first.toMutableList()
+        var next = all.size
+        for (fact in second.asReversed()) {
+            val place = all.indexOfFirst { it.factId == fact.factId }
+            if (place >= 0) next = place else all.add(next, fact)
+        }
+        return all
+    }
+
+    /** After "fewer entries at night", the total is not just "fewer entries". */
+    private fun Line.overall(): Line = if (metric in TOTALS) Line(metric, "$noun overall", first, second) else this
+
     /** A single day is active or not. "1 of 1" says nothing more. */
     private val Line.isSingleDay: Boolean get() = metric in ACTIVE_DAYS && (first?.denominator == 1L || second?.denominator == 1L)
 
@@ -182,6 +215,9 @@ internal class PeriodComparison(question: String, query: AggregateQuery, private
 
         /** "Last night" names a period. It does not ask for the entries at night. */
         val PERIOD_WORDS = Regex("\\b(?:(?:last|this) $PART_OF_DAY|the $PART_OF_DAY before|$WEEKDAY)\\b")
+        val RATING = Regex("\\b(?:pain|urgency|straining)\\b")
+        val NOTED_SYMPTOM = Regex("\\b(?:symptoms?|blood|mucus|incomplete)\\b")
+        val DURATION = Regex("\\b(?:durations?|minutes?|how long (?:do|does|did|am|was|it))\\b")
         val TIME_OF_DAY = Regex("\\b(?:${PART_OF_DAY}s?|(?:what|which) times?|times? of (?:the )?day|when|hours?)\\b")
 
         /** What splits the entries up, and how an app or a question names its parts. */
@@ -196,6 +232,7 @@ internal class PeriodComparison(question: String, query: AggregateQuery, private
             MetricId.POOP_SIZE_COUNTS to Regex("\\bsize ([1-6])\\b"),
             MetricId.POOP_SYMPTOM_COUNTS to Regex("\\b(blood|mucus|incomplete evacuation)\\b"),
         )
+        val TOTALS = setOf(MetricId.CANNSHEET_CONSUMPTION_COUNT, MetricId.POOP_ENTRY_COUNT)
         val ACTIVE_DAYS = setOf(MetricId.CANNSHEET_ACTIVE_DAYS, MetricId.POOP_ACTIVE_DAYS)
         val SECONDS = mapOf("seconds" to 1, "minutes" to 60, "hours" to 60 * 60, "days" to 24 * 60 * 60)
         val NUMBER = Regex("\\d[\\d,]*(?:\\.\\d+)?")
@@ -215,9 +252,12 @@ internal class PeriodComparison(question: String, query: AggregateQuery, private
         }
 
         fun value(fact: FactEvidence?): String = when {
-            fact == null || fact.displayValue == "0" -> "none"
+            fact == null -> "none"
             fact.metricId == MetricId.POOP_ACTIVE_DAYS.wireName && fact.denominator != null -> "${fact.displayValue} of ${fact.denominator}"
+            fact.displayValue == "0" -> "none"
             fact.unit in SECONDS -> "${fact.displayValue} ${if (fact.displayValue == "1") fact.unit?.removeSuffix("s") else fact.unit}"
+            // "(across 5 of 5 purchases with recorded costs)" only matters if some have none.
+            fact.metricId == MetricId.CANNSHEET_RECORDED_SPEND.wireName && fact.coveragePercent == 100 -> fact.displayValue.substringBefore(" (")
             else -> fact.displayValue
         }
     }

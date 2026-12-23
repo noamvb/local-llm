@@ -10,7 +10,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
-/** Which days a question is answered for. Unless a test says otherwise, it is asked on Tuesday 22 December 2026. */
+/**
+ * Which days a question is answered for. Unless a test says otherwise, it is asked on Tuesday 22 December 2026.
+ * [ComparedPeriodsTest] has the questions that compare two periods.
+ */
 class QuestionPeriodTest {
 
     @Test
@@ -127,18 +130,6 @@ class QuestionPeriodTest {
     )
 
     @Test
-    fun testAComparisonIsAnsweredForThePeriodItNamesFirst() = assertPeriods(
-        "Did I go more this week than last week?" to dates("2026-12-21", "2026-12-22"),
-        "How does this week compare to last week?" to dates("2026-12-21", "2026-12-22"),
-        "How often did I go last week compared to other weeks?" to dates("2026-12-14", "2026-12-20"),
-        "What is the difference between last week and this week?" to dates("2026-12-14", "2026-12-20"),
-        "Compare November 1 to 15 with November 16 to 30" to dates("2026-11-01", "2026-11-15"),
-        "How does November 1 to 15 compare to November 16 to 30?" to dates("2026-11-01", "2026-11-15"),
-        "Compare March with April" to dates("2026-03-01", "2026-03-31"),
-        "Did I spend more in October or November?" to dates("2026-10-01", "2026-10-31"),
-    )
-
-    @Test
     fun testANamedPeriodCountsMoreThanEver() = assertPeriods(
         "Have I ever gone five times a day in November?" to dates("2026-11-01", "2026-11-30"),
         "What was my overall spend last month?" to dates("2026-11-01", "2026-11-30"),
@@ -201,10 +192,10 @@ class QuestionPeriodTest {
     @Test
     fun testOnlyTheStashAloneNeedsNoClearPeriod() {
         val stash = "How much is left in my stash since Christmas?"
-        assertTrue(DeterministicQueryRouter.route(stash, TODAY, AppSource.CANNSHEET) is RouterDecision.Query)
+        assertTrue(DeterministicQueryRouter.route(stash, TODAY, AppSource.CANNSHEET).decision is RouterDecision.Query)
         assertEquals(
             RouterDecision.Clarify(ClarificationId.CHOOSE_DATE),
-            DeterministicQueryRouter.route("How much have I spent since Christmas, and what is left in my stash?", TODAY, AppSource.CANNSHEET),
+            DeterministicQueryRouter.route("How much have I spent since Christmas, and what is left in my stash?", TODAY, AppSource.CANNSHEET).decision,
         )
     }
 
@@ -256,7 +247,7 @@ class QuestionPeriodTest {
         assertEquals(questions.associateWith { expected }, questions.associateWith { decide(it, TODAY) })
 
     private fun decide(question: String, today: LocalDate) =
-        DeterministicQueryRouter.route(question, today, defaultSource = AppSource.POOP_SCHEDULE)
+        DeterministicQueryRouter.route(question, today, defaultSource = AppSource.POOP_SCHEDULE, allowCrossApp = true).decision
 
     private companion object {
         val TODAY: LocalDate = LocalDate.of(2026, 12, 22)

@@ -100,6 +100,9 @@ internal object PeriodParser {
             "(?:four|fif|six|seven|eigh|nin|ten|eleven|twelf|(?:thir|four|fif|six|seven|eigh|nine)teen|twentie|thirtie)th)"
     private const val TO = "(?:to|until|till|through|thru|-|–)"
 
+    /** What can stand between a word such as "since" and the period. */
+    private const val LEAD_IN = "(?:(?:the|in|on|last|this|past) )*"
+
     /** "30", "couple of" or "twenty five", but also "several" and "two and a half", which [number] does not know. */
     private val COUNT_WORD = "(?:\\d[\\d.,-]*|(?:a|and|half|to|or|couple|of|few|several|many|dozen|hundred|" +
         SentenceCitationValidator.NUMBER_WORDS.keys.joinToString("|") + ")\\b)"
@@ -169,7 +172,7 @@ internal object PeriodParser {
 
     private const val AS_MUCH_AS = "as (?:much|many|often|frequently|long|little|few|high|low|good|bad)(?: \\w+){0,2} as"
     private const val MORE = "(?:more|less|fewer|higher|lower|longer|shorter|better|worse)"
-    private val COMPARISON = Regex("\\b(?:compar\\w*|differ\\w*|versus|vs|than|same|$AS_MUCH_AS|$MORE\\b.*\\bor)\\b")
+    private val COMPARISON = Regex("\\b(?:compar\\w*|differ\\w*|versus|vs|against|than|same|$AS_MUCH_AS|$MORE\\b.*\\bor)\\b")
     private val COMPARED_WITH = Regex("\\b(?:with|versus|vs|against)\\b")
     private val CHANGE = Regex(
         "\\b(?:compar\\w*(?!.* by\\b)|trend\\w*|increas\\w*|decreas\\w*|chang\\w*|declin\\w*|reduc\\w*|risen|grown|dropped|fallen|(?:high|low|long|short)er|better|worse|" +
@@ -204,14 +207,17 @@ internal object PeriodParser {
             "logged|recorded|during|for|over|from|back|as|at|time|period|same|$UNIT|days|dates?|point|the|in|on|of|last|this|past) )*\$",
     )
 
+    /** "How has it changed since last month?" asks for the same, but "since Monday" is a period of its own. */
+    private val CHANGED_SINCE = Regex("\\b(?:up|down|chang\\w*|differ\\w*|(?:in|de)creas\\w*|declin\\w*|reduc\\w*|improv\\w*|risen|grown|dropped|fallen)\\b.* since $LEAD_IN\$")
+
     /** "This time last month" ends where this month is now. "The same month last year" is a whole one. */
-    private val SAME_TIME = Regex("\\b(?:this|same) (time|period|dates?|days?|point|week|month|quarter)(?: (?:of|in|on|from|during))?(?: the)? \$")
+    private val SAME_TIME = Regex("\\b(?:this|same) (time|period|dates?|days?|point|week|month|quarter)" +
+        "(?: (?:of|in|on|during|(?<=\\bsame \\w{3,7} )from))?(?: the)? \$")
 
     /** "Does smoking increase my frequency?" asks for a cause. */
     private val CAUSE = Regex("\\b(?:do|does|can|could|will|would) (?!i\\b).*\\b(?:chang|increas|decreas|reduc|improv)\\w* my\\b")
 
     // How a period is tied to the words around it
-    private const val LEAD_IN = "(?:(?:the|in|on|last|this|past) )*"
     private const val START = "$LEAD_IN(?:(?:start|beginning|first) of )?$LEAD_IN\$"
     private val SINCE = Regex("\\bsince $START")
 
@@ -287,11 +293,14 @@ internal object PeriodParser {
         val two = if (one != null && compares) whole(text, one.place.last + 1, today, compares, comparedWith = days) else null
         if (two != null && next(text, two.place.last + 1, today) != null) return AskedPeriod.TooMany
 
-        val isNext = two == null && one != null && COMPARED_WITH_NEXT.containsMatchIn(text.substring(0, one.place.first))
+        val before = if (one == null) "" else text.substring(0, one.place.first)
+        val isNext = two == null && (COMPARED_WITH_NEXT.containsMatchIn(before) || (days.last < today && CHANGED_SINCE.containsMatchIn(before)))
         val isBefore = two == null && !isNext && comparesWithTheOneBefore(if (one == null) text else text.removeRange(one.place))
         val periods = when {
             // "The last 7 days" and "the previous 7 days" are the same days, unless they are compared.
             two != null && two.days.isSameAs(days) -> listOf(days, days.earlier?.invoke() ?: before(days, today))
+            // "How did it change from October to November?" asks about November.
+            two != null && FROM.containsMatchIn(before) && two.days.first > days.first -> listOf(two.days, days)
             two != null -> listOf(days, two.days)
             isNext -> current(days, today)
             isBefore -> listOf(days, before(days, today))
@@ -348,7 +357,7 @@ internal object PeriodParser {
             OTHER_DAYS_BEFORE.containsMatchIn(between) -> unclear()
             else -> one
         }
-        val isUpToNow = since || UP_TO_NOW.containsMatchIn(after)
+        val isUpToNow = (since && !(CHANGED_SINCE.containsMatchIn(before) && whole.days.isUnitBefore(today))) || UP_TO_NOW.containsMatchIn(after)
         return if (isUpToNow) Named(whole.place) { Days(whole.days.first, today) } else whole
     }
 
@@ -402,6 +411,9 @@ internal object PeriodParser {
     }
 
     private fun Days.isSameAs(other: Days): Boolean = first == other.first && last == other.last
+
+    /** Yesterday, or an earlier week, month, quarter or year. */
+    private fun Days.isUnitBefore(today: LocalDate): Boolean = unit != null && last < today && (length > 1 || last == today.minusDays(1))
 
     private val Days.isWeekend: Boolean get() = length == 2L && first.dayOfWeek == DayOfWeek.SATURDAY && !rolling
 

@@ -21,7 +21,7 @@ class DeterministicQueryRouterTest {
             question = "How much did I spend on cannabis this month?",
             today = TODAY,
             defaultSource = AppSource.CANNSHEET,
-        )
+        ).decision
 
         assertTrue(decision is RouterDecision.Query)
         val query = (decision as RouterDecision.Query).query
@@ -37,7 +37,7 @@ class DeterministicQueryRouterTest {
             question = "How many type 4 bowel movements did I log this week by day?",
             today = TODAY,
             defaultSource = AppSource.POOP_SCHEDULE,
-        )
+        ).decision
 
         assertTrue(decision is RouterDecision.Query)
         val query = (decision as RouterDecision.Query).query
@@ -56,7 +56,7 @@ class DeterministicQueryRouterTest {
             question = "Compare my weed consumption from 2026-08-01 to 2026-08-15 versus the prior period",
             today = TODAY,
             defaultSource = AppSource.CANNSHEET,
-        )
+        ).decision
 
         assertTrue(decision is RouterDecision.Query)
         val query = (decision as RouterDecision.Query).query
@@ -74,7 +74,7 @@ class DeterministicQueryRouterTest {
             today = TODAY,
             defaultSource = AppSource.CANNSHEET,
             allowCrossApp = true,
-        )
+        ).decision
 
         assertTrue(decision is RouterDecision.Query)
         val query = (decision as RouterDecision.Query).query
@@ -87,14 +87,14 @@ class DeterministicQueryRouterTest {
         val deleteDecision = DeterministicQueryRouter.route(
             question = "Delete my last cannabis log entry",
             today = TODAY,
-        )
+        ).decision
         assertTrue(deleteDecision is RouterDecision.Unsupported)
         assertEquals(LimitationId.READ_ONLY, (deleteDecision as RouterDecision.Unsupported).limitationId)
 
         val createDecision = DeterministicQueryRouter.route(
             question = "Add a new purchase record for $50",
             today = TODAY,
-        )
+        ).decision
         assertTrue(createDecision is RouterDecision.Unsupported)
         assertEquals(LimitationId.READ_ONLY, (createDecision as RouterDecision.Unsupported).limitationId)
     }
@@ -104,7 +104,7 @@ class DeterministicQueryRouterTest {
         val medicalDecision = DeterministicQueryRouter.route(
             question = "Do my frequent loose stools indicate IBS or infection?",
             today = TODAY,
-        )
+        ).decision
         assertTrue(medicalDecision is RouterDecision.Unsupported)
         assertEquals(LimitationId.MEDICAL_OR_CAUSAL, (medicalDecision as RouterDecision.Unsupported).limitationId)
     }
@@ -116,7 +116,7 @@ class DeterministicQueryRouterTest {
             today = TODAY,
             defaultSource = AppSource.CANNSHEET,
             allowCrossApp = false,
-        )
+        ).decision
 
         assertTrue(decision is RouterDecision.Clarify)
         assertEquals(com.noamv.localllm.contract.v2.ClarificationId.CHOOSE_SOURCE, (decision as RouterDecision.Clarify).clarificationId)
@@ -129,7 +129,7 @@ class DeterministicQueryRouterTest {
             today = TODAY,
             defaultSource = AppSource.CANNSHEET,
             allowCrossApp = false,
-        )
+        ).decision
 
         // Must not return two sources
         if (decision is RouterDecision.Query) {
@@ -147,7 +147,7 @@ class DeterministicQueryRouterTest {
             defaultSource = AppSource.CANNSHEET,
             allowCrossApp = true,
             maxSourcesAllowed = 1,
-        )
+        ).decision
 
         assertTrue(decision is RouterDecision.Query)
         val query = (decision as RouterDecision.Query).query
@@ -190,7 +190,7 @@ class DeterministicQueryRouterTest {
             question = question,
             today = TODAY,
             defaultSource = AppSource.POOP_SCHEDULE,
-        )
+        ).decision
         return (decision as RouterDecision.Query).query.period
     }
 

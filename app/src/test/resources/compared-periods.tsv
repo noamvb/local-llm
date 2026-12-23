@@ -1,3 +1,6 @@
+# How questions that compare two periods are read, and similar ones that compare something else.
+# [date asked, else 2026-12-22, a Tuesday] <tab> question <tab> first period [its days] <> second period [its days]
+# L30: the last 30 days. ALL: all time. ?: LocalLLM asks back. !: it cannot answer.
 Did I smoke more this week than last week?	so far this week [26-12-21..26-12-22] <> last week [26-12-14..26-12-20]
 Did I smoke less yesterday than today?	yesterday [26-12-21..26-12-21] <> so far today [L1]
 Compare today with yesterday	so far today [L1] <> yesterday [26-12-21..26-12-21]
@@ -14,7 +17,7 @@ Did I spend more in October than November?	in October [26-10-01..26-10-31] <> in
 Did I go more on Monday or Tuesday?	on Monday [26-12-21..26-12-21] <> on Tuesday [26-12-15..26-12-15]
 Did I go more on Monday than on Tuesday?	on Monday [26-12-21..26-12-21] <> on Tuesday [26-12-15..26-12-15]
 Was my smoking higher in October or November?	in October [26-10-01..26-10-31] <> in November [26-11-01..26-11-30]
-How did my spending change from October to November?	in October [26-10-01..26-10-31] <> in November [26-11-01..26-11-30]
+How did my spending change from October to November?	in November [26-11-01..26-11-30] <> in October [26-10-01..26-10-31]
 Compare November 1 to 15 with November 16 to 30	from November 1 to 15 [26-11-01..26-11-15] <> from November 16 to 30 [26-11-16..26-11-30]
 How does November 1 to 15 compare to November 16 to 30?	from November 1 to 15 [26-11-01..26-11-15] <> from November 16 to 30 [26-11-16..26-11-30]
 Compare March with April	in March [26-03-01..26-03-31] <> in April [26-04-01..26-04-30]
@@ -62,7 +65,6 @@ Did I smoke more than last year?	so far this year [26-01-01..26-12-22] <> last y
 Did I smoke more than last quarter?	so far this quarter [26-10-01..26-12-22] <> last quarter [26-07-01..26-09-30]
 Did I smoke more than on Monday?	so far today [L1] <> on Monday [26-12-21..26-12-21]
 Did I smoke more than last Monday?	so far today [L1] <> on Monday [26-12-21..26-12-21]
-Did I smoke more than last weekend?	? CHOOSE_DATE
 Did I smoke more than two weeks ago?	so far this week [26-12-21..26-12-22] <> in the week of December 7 [26-12-07..26-12-13]
 Have I gone more than this time last month?	so far this month [26-12-01..26-12-22] <> from November 1 to 22 [26-11-01..26-11-22]
 Have I spent more than at this point last month?	so far this month [26-12-01..26-12-22] <> from November 1 to 22 [26-11-01..26-11-22]
@@ -97,7 +99,7 @@ Compare my weed consumption from 2026-08-01 to 2026-08-15 versus the prior perio
 Compare the last 7 days to the previous period	in the last 7 days [L7] <> in the 7 days before [26-12-09..26-12-15]
 Compare last week	last week [26-12-14..26-12-20] <> the week before [26-12-07..26-12-13]
 How did last week compare?	last week [26-12-14..26-12-20] <> the week before [26-12-07..26-12-13]
-How has my frequency changed since November?	since November 1 [26-11-01..26-12-22] <> in the 52 days before [26-09-10..26-10-31]
+How has my frequency changed since November?	so far this month [26-12-01..26-12-22] <> in November [26-11-01..26-11-30]
 How has my frequency changed in the last 3 months?	in the last 90 days [L90] <> in the 90 days before [26-06-26..26-09-23]
 Did I smoke more last weekend?	last weekend [26-12-19..26-12-20] <> the weekend before [26-12-12..26-12-13]
 Did I go more since Monday?	since December 21 [26-12-21..26-12-22] <> in the 2 days before [26-12-19..26-12-20]
@@ -126,79 +128,29 @@ Am I spending more?	in the last 30 days [L30] <> in the 30 days before [26-10-24
 Am I spending more than before?	in the last 30 days [L30] <> in the 30 days before [26-10-24..26-11-22]
 Am I cutting down?	in the last 30 days [L30] <> in the 30 days before [26-10-24..26-11-22]
 Have I cut down?	in the last 30 days [L30] <> in the 30 days before [26-10-24..26-11-22]
-Do I go more on Friday or Saturday?	L30
-Do I go more on weekends or weekdays?	L30
-Do I smoke more on the weekend?	L30
-Do I smoke more in the morning or evening?	L30
-Have I spent more than 2050 dollars?	L30
-Did I spend more than $50 last week?	26-12-14..26-12-20
-Did I go more than 3 times yesterday?	26-12-21..26-12-21
-Did I smoke more than 3 times today?	L1
-Did I smoke more flower than edibles last month?	26-11-01..26-11-30
-Did I smoke more flower or edibles last month?	26-11-01..26-11-30
-Did I have more type 4 than type 3 last week?	26-12-14..26-12-20
-How often did I go last week compared to other weeks?	26-12-14..26-12-20
 How many more times did I go last week than usual?	last week [26-12-14..26-12-20] <> the week before [26-12-07..26-12-13]
-Do I smoke more than the average person?	L30
-What day did I smoke the most last week?	26-12-14..26-12-20
-How many times did I go last week?	26-12-14..26-12-20
-How many times did I go yesterday?	26-12-21..26-12-21
-How much did I spend in October and November?	26-10-01..26-11-30
-How many times did I go before yesterday?	? CHOOSE_DATE
-Compare my cannabis consumption with my poop schedule frequency	L30
-Compare my cannabis and bowel habits	L30
-How does my smoking change my bowel movements?	L30
-Did I smoke more after work this month?	26-12-01..26-12-22
-Do I go more often when I smoke?	L30
-Did I ever smoke more than last week?	ALL
-What was the highest day last week?	26-12-14..26-12-20
-What is my average duration last week?	26-12-14..26-12-20
-Do I go at the same time every day?	L30
 Do I go more since November?	since November 1 [26-11-01..26-12-22] <> in the 52 days before [26-09-10..26-10-31]
-Compare October, November and December	? SPLIT_REQUEST
-Did I go more last week, this week or the week before last?	? SPLIT_REQUEST
-How do January, February and March compare?	? SPLIT_REQUEST
-Will I smoke more next week than this week?	! PROJECTION_UNAVAILABLE
-Compare this week to next week	! PROJECTION_UNAVAILABLE
-Compare my weed consumption from 2026-08-01 to 2026-08-15 versus the prior period	from August 1 to 15 [26-08-01..26-08-15] <> in the 15 days before [26-07-17..26-07-31]
 Compare my consumption from 2026-08-01 to 2026-08-15 versus the prior period	from August 1 to 15 [26-08-01..26-08-15] <> in the 15 days before [26-07-17..26-07-31]
 Compare my smoking in November versus the prior period	in November [26-11-01..26-11-30] <> in October [26-10-01..26-10-31]
 Compare my weed consumption in November versus the prior period	in November [26-11-01..26-11-30] <> in October [26-10-01..26-10-31]
-Compare my weed consumption from 2026-08-01 to 2026-08-15 versus the prior period	from August 1 to 15 [26-08-01..26-08-15] <> in the 15 days before [26-07-17..26-07-31]
-Did I go more last week or the week before?	last week [26-12-14..26-12-20] <> the week before [26-12-07..26-12-13]
 Did I go more or less this week?	so far this week [26-12-21..26-12-22] <> last week [26-12-14..26-12-20]
 Did I go more or less than last week?	so far this week [26-12-21..26-12-22] <> last week [26-12-14..26-12-20]
-Did I go more this month than the same month last year?	so far this month [26-12-01..26-12-22] <> in December 2025 [25-12-01..25-12-31]
 Did I go more in November than the same month last year?	in November [26-11-01..26-11-30] <> in November 2025 [25-11-01..25-11-30]
 Did I spend more this month than this time last year?	so far this month [26-12-01..26-12-22] <> from December 1 to 22, 2025 [25-12-01..25-12-22]
 Did I spend more this month than this time last month?	so far this month [26-12-01..26-12-22] <> from November 1 to 22 [26-11-01..26-11-22]
 Did I spend more this week than this time last month?	so far this week [26-12-21..26-12-22] <> from November 21 to 22 [26-11-21..26-11-22]
-Have I gone more than this time last month?	so far this month [26-12-01..26-12-22] <> from November 1 to 22 [26-11-01..26-11-22]
-Have I spent more than at this point last month?	so far this month [26-12-01..26-12-22] <> from November 1 to 22 [26-11-01..26-11-22]
 Am I spending more than this time last year?	so far this year [26-01-01..26-12-22] <> from January 1 to December 22, 2025 [25-01-01..25-12-22]
-Did I go more than the same day last week?	so far today [L1] <> on December 15 [26-12-15..26-12-15]
 Did I go more today than the same day last week?	so far today [L1] <> on December 15 [26-12-15..26-12-15]
 Did I go more this week than the same period last week?	so far this week [26-12-21..26-12-22] <> from December 14 to 15 [26-12-14..26-12-15]
-How many times did I go by this time last month?	? CHOOSE_DATE
-Did I smoke more than last weekend?	? CHOOSE_DATE
 2026-12-19	Did I smoke more than last weekend?	so far this weekend [L1] <> last weekend [26-12-12..26-12-13]
 2026-12-20	Did I smoke more this weekend than last weekend?	so far this weekend [26-12-19..26-12-20] <> last weekend [26-12-12..26-12-13]
 2026-12-20	Did I smoke more this weekend?	so far this weekend [26-12-19..26-12-20] <> the weekend before [26-12-12..26-12-13]
-Did I go more since Monday?	since December 21 [26-12-21..26-12-22] <> in the 2 days before [26-12-19..26-12-20]
-How has my frequency changed since November?	since November 1 [26-11-01..26-12-22] <> in the 52 days before [26-09-10..26-10-31]
-How has my smoking changed since last week?	since December 14 [26-12-14..26-12-22] <> in the 9 days before [26-12-05..26-12-13]
-Is my average duration getting longer?	in the last 30 days [L30] <> in the 30 days before [26-10-24..26-11-22]
+How has my smoking changed since last week?	so far this week [26-12-21..26-12-22] <> last week [26-12-14..26-12-20]
 Are my visits longer this week?	so far this week [26-12-21..26-12-22] <> last week [26-12-14..26-12-20]
-Compare October, November and December	? SPLIT_REQUEST
-Did I go more last week, this week or the week before last?	? SPLIT_REQUEST
-How do January, February and March compare?	? SPLIT_REQUEST
 Did I smoke more last night than the night before?	yesterday [26-12-21..26-12-21] <> the day before [26-12-20..26-12-20]
 Do I smoke more this month?	so far this month [26-12-01..26-12-22] <> last month [26-11-01..26-11-30]
 Do I smoke more lately?	in the last 30 days [L30] <> in the 30 days before [26-10-24..26-11-22]
 Do I smoke more?	in the last 30 days [L30] <> in the 30 days before [26-10-24..26-11-22]
-Does my smoking go up on Fridays?	L30
-Does smoking increase my frequency?	L30
-How does my smoking change my bowel movements?	L30
 How does this month compare?	so far this month [26-12-01..26-12-22] <> last month [26-11-01..26-11-30]
 How does last week compare?	last week [26-12-14..26-12-20] <> the week before [26-12-07..26-12-13]
 Did I reduce my smoking?	in the last 30 days [L30] <> in the 30 days before [26-10-24..26-11-22]
@@ -215,19 +167,12 @@ Is that more than last week?	so far this week [26-12-21..26-12-22] <> last week 
 Is that more than usual?	in the last 30 days [L30] <> in the 30 days before [26-10-24..26-11-22]
 What about compared to last month?	so far this month [26-12-01..26-12-22] <> last month [26-11-01..26-11-30]
 How much less did I spend this month?	so far this month [26-12-01..26-12-22] <> last month [26-11-01..26-11-30]
-Did I smoke more on the weekend than during the week?	L30
-Did I take longer than 10 minutes yesterday?	26-12-21..26-12-21
-Did I go more than once today?	L1
 Did I spend more than usual in November?	in November [26-11-01..26-11-30] <> in October [26-10-01..26-10-31]
 Which month did I smoke more, October or November?	in October [26-10-01..26-10-31] <> in November [26-11-01..26-11-30]
-Did I go more in the first week of December than the second?	? CHOOSE_DATE
-Compare my smoking by day of week	L30
-Compare weekends and weekdays	L30
 Did I buy more this month?	so far this month [26-12-01..26-12-22] <> last month [26-11-01..26-11-30]
 Did I go more this week than in the last 7 days?	so far this week [26-12-21..26-12-22] <> in the last 7 days [L7]
 Did I go more yesterday and today?	since December 21 [26-12-21..26-12-22] <> in the 2 days before [26-12-19..26-12-20]
-Did my smoking go down since last month?	since November 1 [26-11-01..26-12-22] <> in the 52 days before [26-09-10..26-10-31]
-How many times did I go at the same time last week?	26-12-14..26-12-15
+Did my smoking go down since last month?	so far this month [26-12-01..26-12-22] <> last month [26-11-01..26-11-30]
 Did I go less in the past week?	in the last 7 days [L7] <> in the 7 days before [26-12-09..26-12-15]
 Did I have more pain this week?	so far this week [26-12-21..26-12-22] <> last week [26-12-14..26-12-20]
 Did I go more this year than in 2024?	so far this year [26-01-01..26-12-22] <> in 2024 [24-01-01..24-12-31]
@@ -235,13 +180,100 @@ Did I go more often this week than last week and the week before?	so far this we
 2026-12-01	Did I smoke more than last month?	so far this month [L1] <> last month [26-11-01..26-11-30]
 2026-12-21	Did I smoke more than last week?	so far this week [L1] <> last week [26-12-14..26-12-20]
 2026-01-01	Did I smoke more than last year?	so far this year [L1] <> last year [25-01-01..25-12-31]
-How does this Monday compare to last Monday?	on Monday [26-12-21..26-12-21] <> on December 14 [26-12-14..26-12-14]
-How many times did I go at the same time last week?	26-12-14..26-12-15
-Did I spend the same last month?	so far this month [26-12-01..26-12-22] <> last month [26-11-01..26-11-30]
-Which month did I smoke more, October or November?	in October [26-10-01..26-10-31] <> in November [26-11-01..26-11-30]
-Did I smoke more on the weekend than during the week?	L30
-Compare my smoking by day of week	L30
-Compare my smoking by day this week	26-12-21..26-12-22
 Compare my smoking this week with last week by day	so far this week [26-12-21..26-12-22] <> last week [26-12-14..26-12-20]
+How has my smoking changed since yesterday?	so far today [L1] <> yesterday [26-12-21..26-12-21]
+Has my smoking gone up since last month?	so far this month [26-12-01..26-12-22] <> last month [26-11-01..26-11-30]
+Has my smoking gone up since November?	so far this month [26-12-01..26-12-22] <> in November [26-11-01..26-11-30]
+How has my frequency changed since September?	so far this month [26-12-01..26-12-22] <> in September [26-09-01..26-09-30]
+How has my smoking changed since Monday?	so far today [L1] <> on Monday [26-12-21..26-12-21]
+How has my smoking changed since December 1?	since December 1 [26-12-01..26-12-22] <> in the 22 days before [26-11-09..26-11-30]
+How has my smoking changed since the beginning of the month?	since December 1 [26-12-01..26-12-22] <> in the 22 days before [26-11-09..26-11-30]
+How has my smoking changed since 2025?	so far this year [26-01-01..26-12-22] <> in 2025 [25-01-01..25-12-31]
+Has my smoking gone down since last weekend?	since December 19 [26-12-19..26-12-22] <> in the 4 days before [26-12-15..26-12-18]
+Did my symptoms change since last year?	so far this year [26-01-01..26-12-22] <> last year [25-01-01..25-12-31]
+Did I go more since last week?	since December 14 [26-12-14..26-12-22] <> in the 9 days before [26-12-05..26-12-13]
+What changed in my smoking since last week?	so far this week [26-12-21..26-12-22] <> last week [26-12-14..26-12-20]
+Has my spending increased since October?	so far this month [26-12-01..26-12-22] <> in October [26-10-01..26-10-31]
+Am I smoking less since last week?	since December 14 [26-12-14..26-12-22] <> in the 9 days before [26-12-05..26-12-13]
+Have I been smoking more since November?	since November 1 [26-11-01..26-12-22] <> in the 52 days before [26-09-10..26-10-31]
+How did my consumption change from October to November?	in November [26-11-01..26-11-30] <> in October [26-10-01..26-10-31]
+How did my spending change from last month to this month?	so far this month [26-12-01..26-12-22] <> last month [26-11-01..26-11-30]
+How did my spending change from last week to this week?	so far this week [26-12-21..26-12-22] <> last week [26-12-14..26-12-20]
+Did my smoking go up from November to December?	so far in December [26-12-01..26-12-22] <> in November [26-11-01..26-11-30]
+What is the difference between October and November?	in October [26-10-01..26-10-31] <> in November [26-11-01..26-11-30]
+Did my smoking increase between October and November?	in November [26-11-01..26-11-30] <> in October [26-10-01..26-10-31]
+How did it change between last week and this week?	so far this week [26-12-21..26-12-22] <> last week [26-12-14..26-12-20]
+Compare from November 1 to 15 with November 16 to 30	from November 16 to 30 [26-11-16..26-11-30] <> from November 1 to 15 [26-11-01..26-11-15]
+How has my digestion changed since I started smoking last month?	last month [26-11-01..26-11-30] <> in October [26-10-01..26-10-31]
+Has my poop changed since last night?	so far today [L1] <> yesterday [26-12-21..26-12-21]
+How different is this week from last week?	so far this week [26-12-21..26-12-22] <> last week [26-12-14..26-12-20]
+How is this week different from last week?	so far this week [26-12-21..26-12-22] <> last week [26-12-14..26-12-20]
+Did I smoke more this December than last December?	so far in December [26-12-01..26-12-22] <> in December 2025 [25-12-01..25-12-31]
+Was last week worse than the week before?	last week [26-12-14..26-12-20] <> the week before [26-12-07..26-12-13]
+Was this month better than last month for my digestion?	so far this month [26-12-01..26-12-22] <> last month [26-11-01..26-11-30]
+Was my November heavier than my October?	in November [26-11-01..26-11-30] <> in October [26-10-01..26-10-31]
+How did I do this week vs last week?	so far this week [26-12-21..26-12-22] <> last week [26-12-14..26-12-20]
+this week vs last week	so far this week [26-12-21..26-12-22] <> last week [26-12-14..26-12-20]
+last week vs the week before	last week [26-12-14..26-12-20] <> the week before [26-12-07..26-12-13]
+today vs yesterday	so far today [L1] <> yesterday [26-12-21..26-12-21]
+Am I up on last week?	so far this week [26-12-21..26-12-22] <> last week [26-12-14..26-12-20]
+Show me this month against last month	so far this month [26-12-01..26-12-22] <> last month [26-11-01..26-11-30]
+Show my last 7 days compared to the previous 7 days	in the last 7 days [L7] <> in the 7 days before [26-12-09..26-12-15]
+Compare from November 16 to 30 with November 1 to 15	from November 16 to 30 [26-11-16..26-11-30] <> from November 1 to 15 [26-11-01..26-11-15]
+How is this month different from the same month last year?	so far this month [26-12-01..26-12-22] <> in December 2025 [25-12-01..25-12-31]
+Did I smoke more than in the same period from last month?	so far this month [26-12-01..26-12-22] <> from November 1 to 22 [26-11-01..26-11-22]
+Did I go more than on the same days from last week?	so far today [L1] <> on December 15 [26-12-15..26-12-15]
+Is this week up against last week?	so far this week [26-12-21..26-12-22] <> last week [26-12-14..26-12-20]
+Did I go more in the same week last year?	so far this week [26-12-21..26-12-22] <> in the week of December 22, 2025 [25-12-22..25-12-28]
+Did I smoke more between December 1 and 15 than between November 1 and 15?	from December 1 to 15 [26-12-01..26-12-15] <> from November 1 to 15 [26-11-01..26-11-15]
+# Only one period
+Did I smoke more than last weekend?	? CHOOSE_DATE
+Do I go more on Friday or Saturday?	L30
+Do I go more on weekends or weekdays?	L30
+Do I smoke more on the weekend?	L30
+Do I smoke more in the morning or evening?	L30
+Have I spent more than 2050 dollars?	L30
+Did I spend more than $50 last week?	26-12-14..26-12-20
+Did I go more than 3 times yesterday?	26-12-21..26-12-21
+Did I smoke more than 3 times today?	L1
+Did I smoke more flower than edibles last month?	26-11-01..26-11-30
+Did I smoke more flower or edibles last month?	26-11-01..26-11-30
+Did I have more type 4 than type 3 last week?	26-12-14..26-12-20
+How often did I go last week compared to other weeks?	26-12-14..26-12-20
+Do I smoke more than the average person?	L30
+What day did I smoke the most last week?	26-12-14..26-12-20
+How many times did I go last week?	26-12-14..26-12-20
+How many times did I go yesterday?	26-12-21..26-12-21
+How much did I spend in October and November?	26-10-01..26-11-30
+How many times did I go before yesterday?	? CHOOSE_DATE
+Compare my cannabis consumption with my poop schedule frequency	L30
+Compare my cannabis and bowel habits	L30
+How does my smoking change my bowel movements?	L30
+Did I smoke more after work this month?	26-12-01..26-12-22
+Do I go more often when I smoke?	L30
+Did I ever smoke more than last week?	ALL
+What was the highest day last week?	26-12-14..26-12-20
+What is my average duration last week?	26-12-14..26-12-20
+Do I go at the same time every day?	L30
+Compare October, November and December	? SPLIT_REQUEST
+Did I go more last week, this week or the week before last?	? SPLIT_REQUEST
+How do January, February and March compare?	? SPLIT_REQUEST
+Will I smoke more next week than this week?	! PROJECTION_UNAVAILABLE
+Compare this week to next week	! PROJECTION_UNAVAILABLE
+How many times did I go by this time last month?	? CHOOSE_DATE
+Does my smoking go up on Fridays?	L30
+Does smoking increase my frequency?	L30
+Did I smoke more on the weekend than during the week?	L30
+Did I take longer than 10 minutes yesterday?	26-12-21..26-12-21
+Did I go more than once today?	L1
+Did I go more in the first week of December than the second?	? CHOOSE_DATE
+Compare my smoking by day of week	L30
+Compare weekends and weekdays	L30
+How many times did I go at the same time last week?	26-12-14..26-12-15
+Compare my smoking by day this week	26-12-21..26-12-22
 Do I go more during the week?	L30
 What was my average during the week of December 7?	? CHOOSE_DATE
+Did my smoking go from 5 to 3 since last week?	26-12-14..26-12-22
+My smoking this week last year vs now	? CHOOSE_DATE
+Did I smoke more this week last year?	? CHOOSE_DATE
+How many times did I go between October and November?	26-10-01..26-11-30

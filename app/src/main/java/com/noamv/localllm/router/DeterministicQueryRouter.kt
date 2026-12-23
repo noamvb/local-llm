@@ -68,6 +68,18 @@ internal object DeterministicQueryRouter {
         Pattern.CASE_INSENSITIVE,
     )
 
+    /** Not "straining" */
+    private val STRAIN = Regex("\\bstrains?\\b")
+    private val SMOKING = Regex("\\b(?:smok\\w*|vap(?:e|es|ed|ing))\\b")
+
+    /** What only Cannsheet records, besides smoking. "Did I spend longer on the toilet?" is about time. */
+    private val PURCHASES = Regex("^(?!.*\\b(?:time|minutes?|hours?|long|longer|toilet|bathroom)\\b).*\\b(?:spen[dt]|spending)\\b|\\b(?:buy|buying|bought|purchase[sd]?)\\b")
+
+    private val TIME_SPENT = Regex("\\b(?:spen[dt]|spending|takes?|took)\\b.*\\btime\\b|\\btime\\b.*\\b(?:spen[dt]|spending|takes?|took)\\b")
+
+    /** Next to cannabis, "Did I go more?" asks for Poop Schedule, but "Did it go up?" and "Did I go through more?" do not. */
+    private val I_GO = Regex("\\b(?:i|me|i've|i'm) (?:\\w+ )?(?:go|going|went|gone)\\b(?! (?:to|up|down|back|through|over|without|with|for)\\b)")
+
     /** @param today the date on the phone, in the phone's own time zone */
     fun route(
         question: String,
@@ -99,14 +111,18 @@ internal object DeterministicQueryRouter {
         // 2. Determine Sources
         val mentionsCannabis = lower.contains("cannabis") || lower.contains("weed") ||
             lower.contains("flower") || lower.contains("cart") ||
-            lower.contains("strain") || lower.contains("thc") || lower.contains("cannsheet") ||
+            STRAIN.containsMatchIn(lower) || lower.contains("thc") || lower.contains("cannsheet") ||
             lower.contains("dispensary") || lower.contains("pot")
         val mentionsDigestive = lower.contains("poop") || lower.contains("bowel") ||
             lower.contains("stool") || lower.contains("bristol") || lower.contains("digestive") ||
             lower.contains("defecat")
+        val mentionsSmoking = SMOKING.containsMatchIn(lower)
+        val isAboutBoth = (mentionsCannabis || mentionsSmoking) &&
+            (mentionsDigestive || (defaultSource == AppSource.POOP_SCHEDULE && I_GO.containsMatchIn(lower)))
+        val needsCannsheet = mentionsSmoking || PURCHASES.containsMatchIn(lower)
 
         val sources = mutableListOf<AppSource>()
-        if (mentionsCannabis && mentionsDigestive) {
+        if (isAboutBoth) {
             if (allowCrossApp) {
                 sources.add(AppSource.CANNSHEET)
                 sources.add(AppSource.POOP_SCHEDULE)
@@ -119,6 +135,10 @@ internal object DeterministicQueryRouter {
         } else if (mentionsDigestive) {
             sources.add(AppSource.POOP_SCHEDULE)
             if (allowCrossApp && maxSourcesAllowed > 1) sources.add(AppSource.CANNSHEET)
+        } else if (needsCannsheet && defaultSource == AppSource.POOP_SCHEDULE) {
+            // The entries of Poop Schedule would look like an answer. Asking Cannsheet instead needs the owner's choice.
+            if (!allowCrossApp) return RoutedQuestion(RouterDecision.Clarify(ClarificationId.CHOOSE_SOURCE))
+            sources.add(AppSource.CANNSHEET)
         } else {
             sources.add(defaultSource)
         }
@@ -181,10 +201,10 @@ internal object DeterministicQueryRouter {
             if (lower.contains("weekday") || lower.contains("weekend") || lower.contains("day of week")) {
                 metrics.add(MetricId.CANNSHEET_WEEKDAY_COUNTS)
             }
-            if (lower.contains("product") || lower.contains("strain")) {
+            if (lower.contains("product") || STRAIN.containsMatchIn(lower)) {
                 metrics.add(MetricId.CANNSHEET_PRODUCT_LOG_COUNTS)
             }
-            if (metrics.isEmpty() || lower.contains("use") || lower.contains("smoke") || lower.contains("vape") || lower.contains("consumption") || lower.contains("hit") || lower.contains("session")) {
+            if (metrics.isEmpty() || lower.contains("use") || mentionsSmoking || lower.contains("consumption") || lower.contains("hit") || lower.contains("session")) {
                 metrics.add(MetricId.CANNSHEET_CONSUMPTION_COUNT)
                 metrics.add(MetricId.CANNSHEET_ACTIVE_DAYS)
             }
@@ -200,10 +220,10 @@ internal object DeterministicQueryRouter {
             if (lower.contains("size")) {
                 metrics.add(MetricId.POOP_SIZE_COUNTS)
             }
-            if (lower.contains("symptom") || lower.contains("pain") || lower.contains("urgency") || lower.contains("blood")) {
+            if (lower.contains("symptom") || lower.contains("pain") || lower.contains("urgency") || lower.contains("straining") || lower.contains("blood")) {
                 metrics.add(MetricId.POOP_SYMPTOM_COUNTS)
             }
-            if (lower.contains("duration") || lower.contains("long") || lower.contains("minutes")) {
+            if (lower.contains("duration") || lower.contains("long") || lower.contains("minutes") || TIME_SPENT.containsMatchIn(lower)) {
                 metrics.add(MetricId.POOP_AVERAGE_DURATION)
             }
             val betweenEntries = lower.contains("between") && !PeriodParser.BETWEEN_DAYS.containsMatchIn(lower)
@@ -216,7 +236,8 @@ internal object DeterministicQueryRouter {
             if (lower.contains("time") || lower.contains("morning") || lower.contains("evening") || lower.contains("night")) {
                 metrics.add(MetricId.POOP_TIME_BAND_COUNTS)
             }
-            if (metrics.isEmpty() || lower.contains("count") || lower.contains("times") || lower.contains("entry") || lower.contains("entries") || lower.contains("poop") || lower.contains("bowel")) {
+            val hasNoneYet = metrics.isEmpty() || (isAboutBoth && metrics.none { it.wireName.startsWith("poop.") })
+            if (hasNoneYet || lower.contains("count") || lower.contains("times") || lower.contains("entry") || lower.contains("entries") || lower.contains("poop") || lower.contains("bowel")) {
                 metrics.add(MetricId.POOP_ENTRY_COUNT)
                 metrics.add(MetricId.POOP_ACTIVE_DAYS)
             }
@@ -239,7 +260,7 @@ internal object DeterministicQueryRouter {
         // 7. Comparison. "Compare my cannabis and bowel habits" compares the apps, not two periods.
         val isAboutChange = if (named != null) named.isBefore else PeriodParser.asksForChange(trimmed)
         val comparison = when {
-            isStashAlone || (isAboutChange && mentionsCannabis && mentionsDigestive) -> null
+            isStashAlone || (isAboutChange && isAboutBoth && lower.contains("compar")) -> null
             named?.comparedWith != null -> ComparedPeriods(named.period, named.comparedWith)
             isAboutChange -> PeriodParser.withPeriodBefore(period, today)
             else -> null
