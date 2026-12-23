@@ -15,6 +15,7 @@ import com.noamv.localllm.contract.v2.FactEvidence
 import com.noamv.localllm.contract.v2.HistoryQuery
 import com.noamv.localllm.contract.v2.MetricId
 import com.noamv.localllm.contract.v2.ProviderFactsResult
+import com.noamv.localllm.contract.v2.QueryFilter
 import com.noamv.localllm.contract.v2.QueryPeriod
 import com.noamv.localllm.contract.v2.RouterDecision
 import com.noamv.localllm.engine.GenerationOutputPolicy
@@ -25,6 +26,7 @@ import com.noamv.localllm.privacy.AssistantAccessPolicy
 import com.noamv.localllm.router.ComparedPeriods
 import com.noamv.localllm.router.DeterministicQueryRouter
 import com.noamv.localllm.router.RoutedQuestion
+import com.noamv.localllm.router.Symptom
 import com.noamv.localllm.validation.SentenceCitationValidator
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -137,10 +139,10 @@ internal class AssistantOrchestratorV2(
                     ),
                 )
                 if (routed.comparison != null) {
-                    return answerComparison(request, query, routed.comparison, onEvent)
+                    return answerComparison(request, query, routed.comparison, routed.symptoms, onEvent)
                 }
 
-                val (allFacts, allWarnings, latestAsOfTime) = askProviders(query)
+                val (allFacts, allWarnings, latestAsOfTime) = askProviders(query, routed.symptoms)
 
                 // If no facts returned
                 if (allFacts.isEmpty()) {
@@ -289,6 +291,33 @@ internal class AssistantOrchestratorV2(
         )
     }
 
+    /** If the question asks for [symptoms], Poop Schedule's facts about others are left out. */
+    private suspend fun askProviders(query: AggregateQuery, symptoms: Set<Symptom>): ProviderAnswers {
+        val answers = askProviders(query)
+        val facts = Symptom.select(answers.facts, symptoms)
+        val counts = symptoms.filter { facts.any(it::isIn) }.mapNotNull { entriesWith(it, query) }
+        return answers.copy(facts = counts + facts)
+    }
+
+    /** An average rating does not say how often there was any pain. With a filter, Poop Schedule counts those entries. */
+    private suspend fun entriesWith(symptom: Symptom, query: AggregateQuery): FactEvidence? {
+        val filter = QueryFilter(AppSource.POOP_SCHEDULE, "poop.symptom", "EQUALS", symptom.filter ?: return null)
+        val answers = askProviders(
+            query.copy(sources = listOf(AppSource.POOP_SCHEDULE), metrics = listOf(MetricId.POOP_ENTRY_COUNT), filters = query.filters + filter),
+        )
+        // An app that does not know the filter says so, and counts all entries.
+        if (answers.warnings.any { it.contains("filter", ignoreCase = true) }) return null
+        return answers.facts.singleOrNull()?.let {
+            it.copy(
+                factId = "${it.factId}_${symptom.filter}",
+                metricId = MetricId.POOP_SYMPTOM_COUNTS.wireName,
+                displayLabel = "Entries with ${symptom.label}",
+                denominator = null,
+                qualifier = null,
+            )
+        }
+    }
+
     private fun noFactsResult(warnings: List<String>) = AssistantTerminalResult(
         status = AssistantTerminalStatus.PARTIAL_SOURCE,
         finalOrEscapedText = "No data records found for the requested period.",
@@ -300,10 +329,11 @@ internal class AssistantOrchestratorV2(
         request: AssistantTurnRequest,
         query: AggregateQuery,
         periods: ComparedPeriods,
+        symptoms: Set<Symptom>,
         onEvent: suspend (AssistantEvent) -> Unit,
     ): AssistantTerminalResult {
-        val comparison = PeriodComparison(request.question, query, periods)
-        val (first, second) = comparison.queries.map { askProviders(it) }
+        val comparison = PeriodComparison(request.question, query, periods, symptoms)
+        val (first, second) = comparison.queries.map { askProviders(it, symptoms) }
         val warnings = first.warnings + second.warnings
         val answer = comparison.answer(first.facts, second.facts)
         val result = if (answer == null) {

@@ -6,6 +6,7 @@ import com.noamv.localllm.contract.v2.MetricId
 import com.noamv.localllm.contract.v2.QueryPeriod
 import com.noamv.localllm.contract.v2.RouterDecision
 import com.noamv.localllm.router.DeterministicQueryRouter
+import com.noamv.localllm.router.Symptom
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -122,10 +123,48 @@ class PeriodComparisonTest {
     }
 
     @Test
-    fun testPainIsComparedByItsRating() = assertEquals(
-        "Your average pain rating was higher so far this week than last week: 2.4, compared with 1.5.",
-        answer("Did I have more pain than last week?", POOP_THIS_WEEK, POOP_LAST_WEEK, AppSource.POOP_SCHEDULE),
+    fun testPainIsComparedByItsRating() {
+        for (question in listOf("Did I have more pain than last week?", "Did it hurt more than last week?")) {
+            assertEquals(
+                question,
+                "Your average pain rating was higher so far this week than last week: 2.4, compared with 1.5.",
+                answer(question, POOP_THIS_WEEK, POOP_LAST_WEEK, AppSource.POOP_SCHEDULE),
+            )
+        }
+        assertNull(answer("Did I strain more than last week?", POOP_THIS_WEEK, POOP_LAST_WEEK, AppSource.POOP_SCHEDULE))
+    }
+
+    @Test
+    fun testSymptomsInGeneralAreAllCompared() = assertEquals(
+        "Your average urgency rating was lower so far this week than last week: 2.0, compared with 2.2. Your average pain rating was higher: 2.4, compared with 1.5. " +
+            "You recorded fewer entries overall: 2, compared with 6. Entries with blood: 2, compared with 1.",
+        answer("Did I have more symptoms than last week?", POOP_THIS_WEEK, POOP_LAST_WEEK, AppSource.POOP_SCHEDULE),
     )
+
+    @Test
+    fun testEverySymptomThatTheQuestionNamesIsCompared() {
+        fun week(entries: String, blood: String, mucus: String, pain: String) = listOf(
+            poop(MetricId.POOP_ENTRY_COUNT, "Total entries recorded", entries, "entries"),
+            poop(MetricId.POOP_SYMPTOM_COUNTS, "blood symptom", blood, "entries"),
+            poop(MetricId.POOP_SYMPTOM_COUNTS, "mucus symptom", mucus, "entries"),
+            poop(MetricId.POOP_RATING_AVERAGES, "Average pain rating", pain, "rating"),
+            poop(MetricId.POOP_RATING_AVERAGES, "Average straining rating", "0.0", "rating"),
+        )
+
+        assertEquals(
+            "You recorded more entries with blood so far this week than last week: 2, compared with 1. You recorded fewer entries overall: 2, compared with 6.",
+            answer("Did I bleed more than last week?", POOP_THIS_WEEK, POOP_LAST_WEEK, AppSource.POOP_SCHEDULE),
+        )
+        // Also if there was none in either week.
+        assertEquals(
+            "You recorded no entries with blood so far this week or last week. You recorded no entries with mucus. You recorded fewer entries overall: 2, compared with 7.",
+            answer("Did I have more blood and mucus than last week?", week("2", "0", "0", "1.0"), week("7", "0", "0", "1.0"), AppSource.POOP_SCHEDULE),
+        )
+        assertEquals(
+            "Your average pain rating was higher so far this week than last week: 1.5, compared with 1.0. Your average straining rating was the same: 0.0.",
+            answer("Did I have more pain and straining than last week?", week("2", "0", "0", "1.5"), week("7", "0", "0", "1.0"), AppSource.POOP_SCHEDULE),
+        )
+    }
 
     @Test
     fun testAPeriodWithoutNumbers() {
@@ -139,6 +178,19 @@ class PeriodComparisonTest {
         )
         assertNull(answer("Did I smoke more than last week?", emptyList(), emptyList()))
     }
+
+    /** Last week, no symptom was filled in. Cannsheet has numbers for both weeks. */
+    @Test
+    fun testAMissingSymptomDoesNotHideTheOtherApp() = assertEquals(
+        "You recorded fewer consumption entries so far this week than last week: 6, compared with 13. Active days: 2 of 2, compared with 4 of 7. " +
+            "There are no numbers from last week to compare with. Average pain rating so far this week: 2.4.",
+        answer(
+            "Did I smoke more and have more pain than last week?",
+            CANNSHEET_THIS_WEEK + POOP_THIS_WEEK,
+            CANNSHEET_LAST_WEEK + poop(MetricId.POOP_ENTRY_COUNT, "Total entries recorded", "6", "entries"),
+            AppSource.POOP_SCHEDULE,
+        ),
+    )
 
     @Test
     fun testTwoAppsStayApart() = assertEquals(
@@ -227,17 +279,23 @@ class PeriodComparisonTest {
     private fun answer(question: String, first: List<FactEvidence>, second: List<FactEvidence>, source: AppSource = AppSource.CANNSHEET): String? =
         ask(question, first, second, source)?.text
 
-    /** Like the apps, this gives only the facts that are asked for. */
+    /** Only the facts that are asked for arrive here. */
     private fun ask(question: String, first: List<FactEvidence>, second: List<FactEvidence>, source: AppSource = AppSource.CANNSHEET): PeriodComparison.Answer? {
         val comparison = compare(question, source)
-        val (one, two) = listOf(first, second).zip(comparison.queries) { facts, query -> facts.filter { MetricId.fromWireName(it.metricId) in query.metrics } }
+        val (one, two) = listOf(first, second).zip(comparison.queries) { facts, query ->
+            Symptom.select(facts.filter { MetricId.fromWireName(it.metricId) in query.metrics }, route(question, source).symptoms)
+        }
         return comparison.answer(one, two)
     }
 
     private fun compare(question: String, source: AppSource = AppSource.CANNSHEET): PeriodComparison {
-        val routed = DeterministicQueryRouter.route(question, LocalDate.of(2026, 12, 22), source, allowCrossApp = true)
-        return PeriodComparison(question, (routed.decision as RouterDecision.Query).query, checkNotNull(routed.comparison) { "\"$question\" compares nothing" })
+        val routed = route(question, source)
+        val periods = checkNotNull(routed.comparison) { "\"$question\" compares nothing" }
+        return PeriodComparison(question, (routed.decision as RouterDecision.Query).query, periods, routed.symptoms)
     }
+
+    private fun route(question: String, source: AppSource) =
+        DeterministicQueryRouter.route(question, LocalDate.of(2026, 12, 22), source, allowCrossApp = true)
 
     private companion object {
         fun cannsheet(metric: MetricId, label: String, value: String, denominator: Long? = null, coveragePercent: Int? = null) =

@@ -202,6 +202,81 @@ class DeterministicQueryRouterTest {
         assertEquals(listOf(AppSource.CANNSHEET), queryInPoopSchedule("Did I go through more joints when I smoked last week?").sources)
     }
 
+    /** Poop Schedule rates these three. It has no count of them. */
+    @Test
+    fun testPainUrgencyAndStrainingAskForTheirRating() {
+        for ((question, symptom) in listOf(
+            "Did I have pain last week?" to Symptom.PAIN,
+            "How bad was my pain last week?" to Symptom.PAIN,
+            "Was it painful yesterday?" to Symptom.PAIN,
+            "Did it hurt last week?" to Symptom.PAIN,
+            "How much urgency did I have last week?" to Symptom.URGENCY,
+            "How urgent was it yesterday?" to Symptom.URGENCY,
+            "How strong was the urge last week?" to Symptom.URGENCY,
+            "Did I have straining last week?" to Symptom.STRAINING,
+            "Did I strain last week?" to Symptom.STRAINING,
+            "Did I ever strain?" to Symptom.STRAINING,
+            "How often did I have to strain last week?" to Symptom.STRAINING,
+        )) {
+            assertAsksOnlyFor(question, MetricId.POOP_RATING_AVERAGES, symptom)
+        }
+    }
+
+    @Test
+    fun testBloodMucusAndIncompleteEvacuationAskForTheirCounts() {
+        for ((question, symptom) in listOf(
+            "Did I see blood last week?" to Symptom.BLOOD,
+            "Was it bloody yesterday?" to Symptom.BLOOD,
+            "Did I bleed last week?" to Symptom.BLOOD,
+            "Was there mucus last week?" to Symptom.MUCUS,
+            "Did I have incomplete evacuation last week?" to Symptom.INCOMPLETE_EVACUATION,
+            "Did it feel incomplete yesterday?" to Symptom.INCOMPLETE_EVACUATION,
+        )) {
+            assertAsksOnlyFor(question, MetricId.POOP_SYMPTOM_COUNTS, symptom)
+        }
+    }
+
+    @Test
+    fun testSymptomsInGeneralAreAllOfThem() {
+        for (question in listOf("Any symptoms last week?", "Which symptoms did I have besides pain?")) {
+            val routed = DeterministicQueryRouter.route(question, TODAY, AppSource.POOP_SCHEDULE)
+
+            assertEquals(question, Symptom.entries.toSet(), routed.symptoms)
+            assertEquals(question, setOf(MetricId.POOP_RATING_AVERAGES, MetricId.POOP_SYMPTOM_COUNTS), (routed.decision as RouterDecision.Query).query.metrics.toSet())
+        }
+    }
+
+    /** The number of all entries would look like the number of entries with pain. */
+    @Test
+    fun testHowOftenASymptomIsNotHowOftenIGo() {
+        assertAsksOnlyFor("How often did I have pain last week?", MetricId.POOP_RATING_AVERAGES, Symptom.PAIN)
+        assertAsksOnlyFor("How many times did I have blood last week?", MetricId.POOP_SYMPTOM_COUNTS, Symptom.BLOOD)
+        assertAsksOnlyFor("Do I have more pain in the morning?", MetricId.POOP_RATING_AVERAGES, Symptom.PAIN)
+        // Here the entries are asked for as well.
+        assertEquals(
+            listOf(MetricId.POOP_SYMPTOM_COUNTS, MetricId.POOP_ENTRY_COUNT, MetricId.POOP_ACTIVE_DAYS),
+            (routeInPoopSchedule("How many poops did I have last week, and was there blood?", allowCrossApp = false) as RouterDecision.Query).query.metrics,
+        )
+        assertEquals(emptySet<Symptom>(), DeterministicQueryRouter.route("How often did I go last week?", TODAY, AppSource.POOP_SCHEDULE).symptoms)
+    }
+
+    @Test
+    fun testSymptomsNextToSmokingAreAboutBothApps() {
+        for (question in listOf("Do I have more pain when I smoke?", "Did I strain more on days when I used cannabis?")) {
+            assertEquals(question, CHOOSE_SOURCE, routeInPoopSchedule(question, allowCrossApp = false))
+            val query = queryInPoopSchedule(question)
+            assertEquals(question, listOf(AppSource.CANNSHEET, AppSource.POOP_SCHEDULE), query.sources)
+            assertTrue(question, MetricId.POOP_RATING_AVERAGES in query.metrics)
+        }
+        // A strain that is smoked is not a symptom, and Cannsheet has none.
+        for (question in listOf("Which strain did I use most?", "Compare this strain to strain B", "How much of each strain did I use?")) {
+            val routed = DeterministicQueryRouter.route(question, TODAY, AppSource.POOP_SCHEDULE)
+            assertEquals(question, listOf(AppSource.CANNSHEET), (routed.decision as RouterDecision.Query).query.sources)
+            assertEquals(question, emptySet<Symptom>(), routed.symptoms)
+        }
+        assertEquals(emptySet<Symptom>(), DeterministicQueryRouter.route("Did I use more when I had pain?", TODAY, AppSource.CANNSHEET).symptoms)
+    }
+
     @Test
     fun testSmokingIsCountedNextToSpending() {
         val metrics = (DeterministicQueryRouter.route("How did my smoking and spending change this month?", TODAY).decision as RouterDecision.Query).query.metrics
@@ -250,6 +325,14 @@ class DeterministicQueryRouterTest {
     fun testOnlyTheWordEverMeansAllTime() {
         assertEquals(QueryPeriod.AllTime, periodOf("Have I ever gone five times in a day?"))
         assertEquals(QueryPeriod.LastDays(30), periodOf("Have I gone every day?"))
+    }
+
+    private fun assertAsksOnlyFor(question: String, metric: MetricId, symptom: Symptom) {
+        val routed = DeterministicQueryRouter.route(question, TODAY, AppSource.POOP_SCHEDULE)
+        val query = (routed.decision as RouterDecision.Query).query
+        assertEquals(question, listOf(AppSource.POOP_SCHEDULE), query.sources)
+        assertEquals(question, listOf(metric), query.metrics)
+        assertEquals(question, setOf(symptom), routed.symptoms)
     }
 
     private fun routeInPoopSchedule(question: String, allowCrossApp: Boolean): RouterDecision =

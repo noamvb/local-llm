@@ -8,6 +8,7 @@ import com.noamv.localllm.contract.v2.QueryComparison
 import com.noamv.localllm.contract.v2.SentenceCitation
 import com.noamv.localllm.router.ComparedPeriods
 import com.noamv.localllm.router.NamedPeriod
+import com.noamv.localllm.router.Symptom
 import java.math.BigDecimal
 import java.util.Locale
 
@@ -18,7 +19,7 @@ import java.util.Locale
  * and told to compare them, it also made up a difference. The rule says which of two values is larger. It
  * calculates nothing, because the apps own all statistics.
  */
-internal class PeriodComparison(question: String, query: AggregateQuery, private val periods: ComparedPeriods) {
+internal class PeriodComparison(question: String, query: AggregateQuery, private val periods: ComparedPeriods, symptoms: Set<Symptom>) {
 
     class Answer(val text: String, val citations: List<SentenceCitation>, val facts: List<FactEvidence>)
 
@@ -33,17 +34,11 @@ internal class PeriodComparison(question: String, query: AggregateQuery, private
     private val question = question.lowercase(Locale.ROOT).replace(PERIOD_WORDS, " ")
     private val bristolType = query.filters.firstOrNull { it.field == "poop.bristol_type" }?.value
 
-    /** "Pain" in "Did I have more pain than last week?" It is rated, and not one of the symptoms that are only noted. */
-    private val ratings = if (AppSource.POOP_SCHEDULE in query.sources) RATING.findAll(this.question).map { it.value }.toSet() else emptySet()
-    private val askedMetrics = if (ratings.isEmpty()) {
-        query.metrics
-    } else {
-        listOf(MetricId.POOP_RATING_AVERAGES) +
-            query.metrics.filter { it != MetricId.POOP_SYMPTOM_COUNTS || NOTED_SYMPTOM.containsMatchIn(this.question) }
-    }
+    /** "Blood", but not "symptoms". The facts are then only about the symptoms that the question names. */
+    private val namesSymptom = MetricId.POOP_SYMPTOM_COUNTS in query.metrics && symptoms.size < Symptom.entries.size
 
     /** The model picks what matters from the facts it gets. A rule states them all, so it asks for fewer. */
-    private val metrics = askedMetrics.filterNot {
+    private val metrics = query.metrics.filterNot {
         when (it) {
             // The spend itself says how many purchases have a cost.
             MetricId.CANNSHEET_RECORDED_SPEND_COVERAGE -> true
@@ -55,7 +50,7 @@ internal class PeriodComparison(question: String, query: AggregateQuery, private
             MetricId.POOP_AVERAGE_DURATION -> MetricId.POOP_AVERAGE_INTERVAL in query.metrics && !DURATION.containsMatchIn(this.question)
             else -> false
         }
-    }.plus(askedMetrics.mapNotNull(::totalFor)).distinct()
+    }.plus(query.metrics.mapNotNull(::totalFor)).distinct()
 
     /** What to ask the apps about the first and about the second period. */
     val queries: List<AggregateQuery> = listOf(
@@ -89,15 +84,13 @@ internal class PeriodComparison(question: String, query: AggregateQuery, private
             Line(MetricId.fromWireName(fact.metricId), noun(fact, entries), first.find { it.factId == fact.factId }, second.find { it.factId == fact.factId })
         }
         // What the question asks for comes first, whatever the order of the app.
-        val (parts, main) = lines.filter { it.metric != MetricId.POOP_RATING_AVERAGES || ratings.any(it.noun::contains) }
-            .sortedBy { metrics.indexOf(it.metric) }
-            .partition { it.metric in PARTS }
+        val (parts, main) = lines.sortedBy { metrics.indexOf(it.metric) }.partition { it.metric in PARTS }
         // The parts that the question names come first, also if there are none in either period.
-        val asked = metrics.filter { it.wireName.startsWith(prefix(source)) }.flatMap { metric ->
+        val asked = metrics.filter { it.wireName.startsWith(prefix(source)) && it != MetricId.POOP_SYMPTOM_COUNTS }.flatMap { metric ->
             PARTS[metric]?.findAll(question).orEmpty().map { noun(metric, it.groupValues[1], entries) }.distinct().map { noun ->
                 parts.find { it.metric == metric && it.noun == noun } ?: Line(metric, noun)
             }
-        } + parts.filter { it.metric == MetricId.CANNSHEET_PRODUCT_LOG_COUNTS }
+        } + parts.filter { it.metric == MetricId.CANNSHEET_PRODUCT_LOG_COUNTS || (it.metric == MetricId.POOP_SYMPTOM_COUNTS && namesSymptom) }
         val others = parts.filter { part -> asked.none { it.metric == part.metric } }
 
         if (first.isEmpty() || second.isEmpty()) {
@@ -107,8 +100,8 @@ internal class PeriodComparison(question: String, query: AggregateQuery, private
                 (asked + main + others).mapIndexed { index, line -> alone(if (index > 0) line.overall() else line, known.takeIf { index == 0 }) }
         }
         val compared = (asked + main.filter { it.isInBoth && !it.isSingleDay })
-            // Without entries, there were no active days either.
-            .filterIndexed { index, line -> index == 0 || !line.isZero }
+            // Without entries, there were no active days either. What the question asks for is said anyway.
+            .filterIndexed { index, line -> index == 0 || !line.isZero || line in asked || line.metric == MetricId.POOP_RATING_AVERAGES }
             .mapIndexed { index, line -> compared(if (index > 0) line.overall() else line, withPeriods = index == 0) }
         val onlyOne = main.filter { !it.isInBoth && it.metric != MetricId.POOP_FREQUENCY_PER_WEEK }
             .map { alone(it, if (it.first != null) periods.first else periods.second) }
@@ -215,8 +208,6 @@ internal class PeriodComparison(question: String, query: AggregateQuery, private
 
         /** "Last night" names a period. It does not ask for the entries at night. */
         val PERIOD_WORDS = Regex("\\b(?:(?:last|this) $PART_OF_DAY|the $PART_OF_DAY before|$WEEKDAY)\\b")
-        val RATING = Regex("\\b(?:pain|urgency|straining)\\b")
-        val NOTED_SYMPTOM = Regex("\\b(?:symptoms?|blood|mucus|incomplete)\\b")
         val DURATION = Regex("\\b(?:durations?|minutes?|how long (?:do|does|did|am|was|it))\\b")
         val TIME_OF_DAY = Regex("\\b(?:${PART_OF_DAY}s?|(?:what|which) times?|times? of (?:the )?day|when|hours?)\\b")
 
@@ -230,7 +221,7 @@ internal class PeriodComparison(question: String, query: AggregateQuery, private
             MetricId.POOP_BRISTOL_TYPE_COUNTS to Regex("\\btype ([1-7])\\b"),
             MetricId.POOP_COLOUR_COUNTS to Regex("\\b((?:dark|regular|light) brown|black|green|yellow)\\b"),
             MetricId.POOP_SIZE_COUNTS to Regex("\\bsize ([1-6])\\b"),
-            MetricId.POOP_SYMPTOM_COUNTS to Regex("\\b(blood|mucus|incomplete evacuation)\\b"),
+            MetricId.POOP_SYMPTOM_COUNTS to Regex("\\b(pain|straining|blood|mucus|incomplete evacuation)\\b"),
         )
         val TOTALS = setOf(MetricId.CANNSHEET_CONSUMPTION_COUNT, MetricId.POOP_ENTRY_COUNT)
         val ACTIVE_DAYS = setOf(MetricId.CANNSHEET_ACTIVE_DAYS, MetricId.POOP_ACTIVE_DAYS)

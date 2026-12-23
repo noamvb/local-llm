@@ -2,6 +2,20 @@
 
 Durable choices and the evidence behind them. Newest first.
 
+## 2026-12-23 — A question about a symptom is answered with that symptom, or not at all
+
+**Decision.** If a question names pain, urgency, straining, blood, mucus or incomplete evacuation,
+LocalLLM keeps Poop Schedule's facts about those symptoms and drops the others. If there are none
+about them, it drops the rest of Poop Schedule's facts too, and then there is no answer. For pain and
+straining it also asks how many entries have it, and names that fact itself.
+
+**Why.** "Did I have pain last week?" was answered with the counts of blood and mucus, without a word
+about pain. The answer check accepted that, because every number was right. The number of all entries
+misleads in the same way when a question asks how often there was pain.
+
+**Consequences.** "How many poops did I have, and was there blood?" has no answer if blood was never
+filled in. Urgency has only its average rating, because Poop Schedule cannot count those entries.
+
 ## 2026-12-23 — A rule words comparisons of two periods, not the model
 
 **Decision.** For "Did I smoke more than last week?", LocalLLM asks each provider once per
