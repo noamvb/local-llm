@@ -6,17 +6,38 @@ import java.time.DateTimeException
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.time.temporal.IsoFields
 import java.time.temporal.TemporalAdjusters
+import java.time.temporal.TemporalUnit
 import java.util.Locale
+
+/** A period and the words for it in a sentence, such as "in " and "November" or "so far " and "this week". */
+internal data class NamedPeriod(val period: QueryPeriod, val preposition: String, val name: String) {
+    val phrase: String get() = preposition + name
+}
+
+/** The two periods of a comparison, in the order in which an answer names them. */
+internal data class ComparedPeriods(val first: NamedPeriod, val second: NamedPeriod)
 
 /** What a question says about the time it asks about. */
 internal sealed interface AskedPeriod {
-    data class Known(val period: QueryPeriod) : AskedPeriod
+    /**
+     * [comparedWith] is the second period of a question such as "Did I smoke more than last week?".
+     * [isBefore] if the question only asks for a change, so that the second period is the one before.
+     */
+    data class Known(
+        val period: NamedPeriod,
+        val comparedWith: NamedPeriod? = null,
+        val isBefore: Boolean = false,
+    ) : AskedPeriod
 
     /** It names a time that has no clear dates here, such as "last spring" or "before November". */
     data object Unclear : AskedPeriod
+
+    /** It compares three periods or more. */
+    data object TooMany : AskedPeriod
 
     data object Future : AskedPeriod
 }
@@ -27,7 +48,9 @@ internal sealed interface AskedPeriod {
  * - "Last week" and "this month" are calendar periods. Weeks start on Monday, as in both apps.
  * - "The last week" and "the past month" count back from today, as "the last 7 days" does.
  * - A weekday, and a date or month without a year, is the most recent one.
- * - If a question names several periods that do not form one, the first one counts.
+ * - If a question names several periods that do not form one, the first one counts, unless it compares them.
+ * - A question can compare a period with one it does not name. "More than last week" means this week, and
+ *   "Did I spend more in November?" means more than in October.
  *
  * Android runs these patterns on ICU. It rejects some that the JVM of the unit tests accepts, such
  * as an unescaped closing brace or a look-behind without a maximum length.
@@ -42,9 +65,15 @@ internal object PeriodParser {
         val earlier: (() -> Days)? = null,
         /** Counted back from today, as in "the last 30 days". */
         val rolling: Boolean = false,
+        /** "day", "week", "month", "quarter" or "year" if they are exactly one. */
+        val unit: String? = null,
+        /** The words for these days, if their dates do not give them. */
+        val words: Words? = null,
     ) {
         val length: Long get() = ChronoUnit.DAYS.between(first, last) + 1
     }
+
+    private data class Words(val preposition: String, val name: String)
 
     /** The days are read only when they matter, because reading fails if they are unclear. */
     private class Named(val place: IntRange, read: () -> Days) {
@@ -113,11 +142,11 @@ internal object PeriodParser {
         // "December 5th, 2025", then "the 5th of December"
         Rule("\\b(?:$WEEKDAY,? )?$MONTH (?:the )?$DAY$YEAR") { (_, month, day, year), today -> date(day, month, year, today) },
         Rule("\\b(?:$WEEKDAY,? )?(?:the )?(?<!\\btype )$DAY(?: of)? $MONTH$YEAR") { (_, day, month, year), today -> date(day, month, year, today) },
-        Rule("\\b(last )?(?:${after("in")}|(?!ma)|(?=[a-z]+(?:'s|\\.? \\d{4})\\b))$MONTH$YEAR") { (last, month, year), today ->
+        Rule("\\b(last )?(?:${after("in|than|as")}|(?!ma)|(?=[a-z]+(?:'s|\\.? \\d{4})\\b))$MONTH$YEAR") { (last, month, year), today ->
             month(last.isNotEmpty(), month, year, today)
         },
-        Rule("${after("in")}(20[1-3]\\d)\\b(?![-/.]\\d)") { (year), _ ->
-            Days(LocalDate.of(year.toInt(), 1, 1), LocalDate.of(year.toInt(), 12, 31))
+        Rule("(?:${after("in")}|(?<=\\b(?:20\\d\\d|year) than ))(20[1-3]\\d)\\b(?![-/.]\\d)") { (year), _ ->
+            calendar(0, "year", LocalDate.of(year.toInt(), 1, 1)).copy(words = null)
         },
         // "On the 15th", but not "on the 3rd visit"
         Rule("(?<=\\b(?:on|since|from|between) the |\\b(?:and|or|to|until|till|through) (?:the )?|day the |-)(\\d{1,2})(?:st|nd|rd|th)" +
@@ -125,8 +154,8 @@ internal object PeriodParser {
             val thisMonth = YearMonth.from(today)
             dayOfMonth(day.toInt(), if (day.toInt() > today.dayOfMonth) thisMonth.minusMonths(1) else thisMonth)
         },
-        Rule("(?<=\\b(?:since|last|past) )$WEEKDAY") { (name), today -> weekday(name, today) },
-        Rule("${after("on")}$WEEKDAY(?! ${PART_OF_DAY}s\\b)", habit = true) { (name), today -> weekday(name, today) },
+        Rule("(?<=\\b(?:since|last|past|this) )$WEEKDAY") { (name), today -> weekday(name, today) },
+        Rule("${after("on|than|as")}$WEEKDAY(?! ${PART_OF_DAY}s\\b)", habit = true) { (name), today -> weekday(name, today) },
         Rule("(?<!\\b(?:every|each|any|a) )\\b$WEEKDAY(?=\$|[?.!,;']| (?:$TO|and|or|$PART_OF_DAY)\\b)", habit = true) { (name), today -> weekday(name, today) },
         Rule("\\b(last|past|this) weekend\\b") { (which), today -> weekend(which != "this", today) },
         Rule("\\bthe weekend\\b", habit = true) { _, today -> weekend(false, today) },
@@ -136,11 +165,50 @@ internal object PeriodParser {
     private val WEAK_RULE = Regex("\\b(my|all|the (?:full|whole|entire)) $UNIT\\b(?! (?:i|that|when|with|without)\\b)")
 
     /** "Do I go more on the weekend?" does not ask about one weekend. */
-    private val HABIT = Regex("\\b(?:do(?! i have\\b)|does|usually|typically|normally|generally|tend|weekdays?)\\b")
+    private val HABIT = Regex("\\b(?:do(?! i have\\b)|does|usually|typically|normally|generally|tend|weekdays?|during the week(?! (?:of|before)\\b))\\b")
 
-    private val COMPARISON = Regex("\\b(?:compar\\w*|differ\\w*|versus|vs|than|(?:more|less|fewer) .*\\bor)\\b")
-
+    private const val AS_MUCH_AS = "as (?:much|many|often|frequently|long|little|few|high|low|good|bad)(?: \\w+){0,2} as"
+    private const val MORE = "(?:more|less|fewer|higher|lower|longer|shorter|better|worse)"
+    private val COMPARISON = Regex("\\b(?:compar\\w*|differ\\w*|versus|vs|than|same|$AS_MUCH_AS|$MORE\\b.*\\bor)\\b")
     private val COMPARED_WITH = Regex("\\b(?:with|versus|vs|against)\\b")
+    private val CHANGE = Regex(
+        "\\b(?:compar\\w*(?!.* by\\b)|trend\\w*|increas\\w*|decreas\\w*|chang\\w*|declin\\w*|reduc\\w*|risen|grown|dropped|fallen|(?:high|low|long|short)er|better|worse|" +
+            "(?:ris|grow|dropp|fall)ing|(?:my|the) (?:\\w+ ){1,3}(?:rise|grow|drop|fall)|cut(?:ting)? (?:down|back)|" +
+            "(?:go|goes|going|gone|went|am|is|are|was|were|been) (?:\\w+ ){0,3}(?:up|down)(?! to\\b))\\b",
+    )
+
+    /** "Did I smoke more this month?", but not "Did I smoke more after work this month?" */
+    private val ASKS_FOR_MORE = Regex(
+        "^(?:(?:so|and|but) )?(?:do|did|am|is|are|was|were|have|has|how (?:much|many|often)(?= (?:more|less|fewer)\\b))\\b.*\\b(?:more|less|fewer)\\b" +
+            "(?: (?:times?|often|frequently|entries|visits?|sessions?|hits?|logs?|money|dollars|purchases?|cannabis|weed|pot|flower|thc|" +
+            "poops?|stools?|bowel|movements?|bristol|type|[1-7]|pain|urgency|blood|mucus|straining|symptoms?|consumption|spending|" +
+            "now|lately|recently|these|days|again|overall|total|so|far|or|more|less|fewer|on|in|the|this|since|for|during|over|of|it|and|did|have|had|i|my|" +
+            "go|going|gone|went|spend|spent|smoke|smoked|vape|vaped|use|used|log|logged|record|recorded|buy|bought|make|made))*[ ?.!,]*\$",
+    )
+
+    /** Then something is compared with something else, and not a period with the one before it. */
+    private val WITH_SOMETHING =
+        Regex("\\b(?:than|versus|vs|against|same|or the|$AS_MUCH_AS|(?:compar\\w*|differ\\w*) (?:.* )?(?:to|with|and|or|between|from))\\b")
+    private val WITH_THE_ONE_BEFORE = Regex(
+        "\\b(?:than|versus|vs|against|as|to|with|and|or) (?:(?:in|on|during|for|is|my|the) )*" +
+            "(?:usual|normal|before|(?:previous|prior|preceding|last|earlier)(?: (?:one|period|time))?|" +
+            "(?:\\w+ ){0,2}(?:${UNIT}s?|weekend|$PART_OF_DAY|period|one) (?:before|prior|earlier))\\b" +
+            "(?! (?!(?:in|on|during|for|over|this|the|and|or|of|that|now)\\b)[a-z])",
+    )
+
+    /** A period right after this is compared with the current one: "Did I smoke more than I did last week?" */
+    private val COMPARED_WITH_NEXT = Regex(
+        "(?:\\b(?:than|versus|vs|against|(?:compar\\w*|relative|similar) (?:to|with|against)|" +
+            "(?:up|down) on|(?:up|down|chang\\w*|increas\\w*|decreas\\w*|differ\\w*) (?:from|over)|(?<!\\bat the )same)|(?<!\\bwell )\\bas) " +
+            "(?:(?:what|how much|how many|how often|i|it|we|did|do|was|were|had|have|has|been|smoked|vaped|used|spent|bought|went|gone|" +
+            "logged|recorded|during|for|over|from|back|as|at|time|period|same|$UNIT|days|dates?|point|the|in|on|of|last|this|past) )*\$",
+    )
+
+    /** "This time last month" ends where this month is now. "The same month last year" is a whole one. */
+    private val SAME_TIME = Regex("\\b(?:this|same) (time|period|dates?|days?|point|week|month|quarter)(?: (?:of|in|on|from|during))?(?: the)? \$")
+
+    /** "Does smoking increase my frequency?" asks for a cause. */
+    private val CAUSE = Regex("\\b(?:do|does|can|could|will|would) (?!i\\b).*\\b(?:chang|increas|decreas|reduc|improv)\\w* my\\b")
 
     // How a period is tied to the words around it
     private const val LEAD_IN = "(?:(?:the|in|on|last|this|past) )*"
@@ -183,36 +251,83 @@ internal object PeriodParser {
     private val DAYS_BEFORE_MONTH = Regex("\\b$DAY( ?(?:$TO|and) ?)(?:the )?$DAY(?: of)? $MONTH")
 
     /** Null if the question names no time. */
-    fun find(question: String, today: LocalDate): AskedPeriod? {
-        val text = question.lowercase(Locale.ROOT).replace('’', '\'').replace(SEPARATORS, " ").trim()
+    fun find(question: String, today: LocalDate): AskedPeriod? = try {
+        read(plain(question), today)
+    } catch (_: DateTimeException) {
+        AskedPeriod.Unclear
+    }
+
+    /** Whether a question that names no time asks for a change, as "Is my smoking going down?" does. */
+    fun asksForChange(question: String): Boolean {
+        val text = plain(question)
+        // "Does it go up on Fridays?" does not.
+        return comparesWithTheOneBefore(text, isHabit = HABIT.containsMatchIn(text))
+    }
+
+    /** [period] and the one before it, which is as long. Null if there is none before it. */
+    fun withPeriodBefore(period: QueryPeriod, today: LocalDate): ComparedPeriods? {
+        val days = when (period) {
+            is QueryPeriod.LastDays -> rolling(period.days.toLong(), "day", today)
+            is QueryPeriod.ExplicitDates -> Days(LocalDate.parse(period.start), LocalDate.parse(period.end))
+            QueryPeriod.AllTime -> return null
+        }
+        return ComparedPeriods(name(days, today).copy(period = period), name(before(days, today), today))
+    }
+
+    private fun plain(question: String): String =
+        question.lowercase(Locale.ROOT).replace('’', '\'').replace(SEPARATORS, " ").trim()
             .replace(DAYS_AFTER_MONTH, "\$1 \$2\$3\$1 \$4")
             .replace(DAYS_BEFORE_MONTH, "\$4 \$1\$2\$4 \$3")
-        return try {
-            val days = days(text, today)
-            when {
-                days == null -> AskedPeriod.Unclear.takeIf { UNKNOWN_TIME.containsMatchIn(text) }
-                days.first > today -> AskedPeriod.Future
-                days.first.year < 2000 -> AskedPeriod.Unclear
-                else -> AskedPeriod.Known(period(days, today))
-            }
-        } catch (_: DateTimeException) {
-            AskedPeriod.Unclear
+
+    private fun read(text: String, today: LocalDate): AskedPeriod? {
+        if (NAMED_DAY.containsMatchIn(text)) unclear()
+        val compares = COMPARISON.containsMatchIn(text) || CHANGE.containsMatchIn(text)
+        val one = whole(text, 0, today, compares)
+        val days = one?.days ?: weak(text, today) ?: return AskedPeriod.Unclear.takeIf { UNKNOWN_TIME.containsMatchIn(text) }
+        val two = if (one != null && compares) whole(text, one.place.last + 1, today, compares, comparedWith = days) else null
+        if (two != null && next(text, two.place.last + 1, today) != null) return AskedPeriod.TooMany
+
+        val isNext = two == null && one != null && COMPARED_WITH_NEXT.containsMatchIn(text.substring(0, one.place.first))
+        val isBefore = two == null && !isNext && comparesWithTheOneBefore(if (one == null) text else text.removeRange(one.place))
+        val periods = when {
+            // "The last 7 days" and "the previous 7 days" are the same days, unless they are compared.
+            two != null && two.days.isSameAs(days) -> listOf(days, days.earlier?.invoke() ?: before(days, today))
+            two != null -> listOf(days, two.days)
+            isNext -> current(days, today)
+            isBefore -> listOf(days, before(days, today))
+            else -> listOf(days)
+        }
+        return when {
+            periods.any { it.first > today } -> AskedPeriod.Future
+            periods.any { it.first.year < 2000 } -> AskedPeriod.Unclear
+            else -> AskedPeriod.Known(name(periods.first(), today), periods.drop(1).singleOrNull()?.let { name(it, today) }, isBefore)
         }
     }
 
-    private fun days(text: String, today: LocalDate): Days? {
-        if (NAMED_DAY.containsMatchIn(text)) unclear()
-        val one = named(text, 0, today) ?: return WEAK_RULE.find(text)?.takeUnless { HABIT.containsMatchIn(text) }?.let { match ->
-            val (which, unit) = match.destructured
-            if (which == "my") rolling(1, unit, today) else calendar(0, unit, today)
-        }
+    private fun comparesWithTheOneBefore(text: String, isHabit: Boolean = false): Boolean = when {
+        WITH_SOMETHING.containsMatchIn(text) -> WITH_THE_ONE_BEFORE.containsMatchIn(text)
+        CAUSE.containsMatchIn(text) -> false
+        else -> (!isHabit && CHANGE.containsMatchIn(text)) || ASKS_FOR_MORE.matches(text.replace(Regex(" +"), " "))
+    }
+
+    private fun weak(text: String, today: LocalDate): Days? = WEAK_RULE.find(text)?.takeUnless { HABIT.containsMatchIn(text) }?.let { match ->
+        val (which, unit) = match.destructured
+        if (which == "my") rolling(1, unit, today) else calendar(0, unit, today)
+    }
+
+    /** The first period from [start] on, with all words that belong to it: "since Monday" or "from October to December". */
+    private fun whole(text: String, start: Int, today: LocalDate, isComparison: Boolean, comparedWith: Days? = null): Named? {
+        val one = named(text, start, today) ?: return null
         val before = text.substring(0, one.place.first)
         val after = text.substring(one.place.last + 1)
         val from = FROM.containsMatchIn(before)
         val since = SINCE.containsMatchIn(before)
-        val compares = COMPARISON.containsMatchIn(text) && !from
+        val compares = isComparison && !from
         // "Compare this week to last week", but not "Compare November 1 to 15 with November 16 to 30"
-        val comparesTo = compares && before.contains("compar") && !COMPARED_WITH.containsMatchIn(after)
+        val comparesTo = compares && start == 0 && before.contains("compar") && !COMPARED_WITH.containsMatchIn(after)
+        SAME_TIME.find(before)?.takeIf { isComparison }?.let { match ->
+            return Named(one.place) { sameTime(match.groupValues[1], one.days, today, comparedWith) }
+        }
         when {
             OTHER_DAYS_BEFORE.containsMatchIn(before) || OTHER_DAYS_AFTER.containsMatchIn(after) -> unclear()
             // "Late yesterday" is still yesterday: the apps count whole days.
@@ -222,15 +337,19 @@ internal object PeriodParser {
 
         val other = named(text, one.place.last + 1, today)
         val between = if (other == null) "" else text.substring(one.place.last + 1, other.place.first)
-        val days = when {
-            other == null -> one.days
-            (TO_NEXT.matches(between) && !comparesTo) || (from && AND_NEXT.matches(between)) -> return range(one.days, other.days)
-            compares -> one.days
-            AND_NEXT.matches(between) -> both(one.days, other.days)
+        // "How did it change from October to November?", but not "from October 1st to October 15th"
+        val areCompared = isComparison && from && other != null && one.days.length > 1 && other.days.length > 1
+        val both = one.place.first..(other ?: one).place.last
+        val whole = when {
+            other == null || areCompared -> one
+            (TO_NEXT.matches(between) && !comparesTo) || (from && AND_NEXT.matches(between)) -> return Named(both) { range(one.days, other.days) }
+            compares -> one
+            AND_NEXT.matches(between) -> Named(both) { both(one.days, other.days) }
             OTHER_DAYS_BEFORE.containsMatchIn(between) -> unclear()
-            else -> one.days
+            else -> one
         }
-        return if (since || UP_TO_NOW.containsMatchIn(after)) days.copy(last = today) else days
+        val isUpToNow = since || UP_TO_NOW.containsMatchIn(after)
+        return if (isUpToNow) Named(whole.place) { Days(whole.days.first, today) } else whole
     }
 
     /** The first period from [start] on, together with one that it lies in: "Monday last week". */
@@ -238,7 +357,9 @@ internal object PeriodParser {
         val one = next(text, start, today) ?: return null
         val other = next(text, one.place.last + 1, today) ?: return one
         val isWithin = WITHIN_NEXT.matches(text.substring(one.place.last + 1, other.place.first))
-        return if (isWithin) Named(one.place.first..other.place.last) { within(one.days, other.days) } else one
+        // "October, November and December"
+        val isList = isWithin && one.days.length > 1 && one.days.unit != null && one.days.unit == other.days.unit
+        return if (isWithin && !isList) Named(one.place.first..other.place.last) { within(one.days, other.days) } else one
     }
 
     private fun next(text: String, start: Int, today: LocalDate): Named? {
@@ -280,20 +401,119 @@ internal object PeriodParser {
         return days
     }
 
-    private fun day(date: LocalDate) = Days(date, date)
+    private fun Days.isSameAs(other: Days): Boolean = first == other.first && last == other.last
+
+    private val Days.isWeekend: Boolean get() = length == 2L && first.dayOfWeek == DayOfWeek.SATURDAY && !rolling
+
+    /** The current day, week, month, quarter or year, and the earlier one to compare it with. */
+    private fun current(days: Days, today: LocalDate): List<Days> {
+        val current = when {
+            days.isWeekend && today.dayOfWeek >= DayOfWeek.SATURDAY -> weekend(false, today)
+            days.unit != null -> calendar(0, days.unit, today)
+            else -> null
+        }
+        return when {
+            current != null && days.last < current.first -> listOf(current, days)
+            // "Compared with the last 30 days" leaves open what is compared. The 30 days before them say most.
+            days.rolling || current != null -> listOf(days, before(days, today))
+            else -> unclear()
+        }
+    }
+
+    /** What comes directly before: the week before, October before November, or as many days. */
+    private fun before(days: Days, today: LocalDate): Days {
+        val last = minOf(days.last, today)
+        return when {
+            days.unit != null && days.last >= today -> calendar(1, days.unit, today)
+            days.unit != null -> calendar(1, days.unit, days.first)
+                .copy(words = if (days.unit == "month" || days.unit == "year") null else Words("", "the ${days.unit} before"))
+            days.isWeekend -> Days(days.first.minusWeeks(1), days.last.minusWeeks(1), words = Words("", "the weekend before"))
+            days.first == last -> day(last.minusDays(1))
+            else -> {
+                val count = ChronoUnit.DAYS.between(days.first, last) + 1
+                Days(days.first.minusDays(count), days.first.minusDays(1), words = Words("in ", "the $count days before"))
+            }
+        }
+    }
+
+    /**
+     * "This time" or "the same month", in an [earlier] week, month, quarter or year. It means the same part
+     * as [comparedWith], or as much as has passed of the current one.
+     */
+    private fun sameTime(what: String, earlier: Days, today: LocalDate, comparedWith: Days?): Days {
+        val unit = earlier.unit ?: unclear()
+        val step = step(unit)
+        val count = step.between(earlier.first, calendar(0, unit, today).first)
+        val part = comparedWith?.takeIf { it.length < earlier.length }
+        val first = (part?.first ?: today).minus(count, step)
+        val last = minOf(part?.last ?: today, today).minus(count, step)
+        return when {
+            what == "week" || what == "month" || what == "quarter" -> calendar(0, what, first).copy(words = null)
+            what.startsWith("da") -> day(last)
+            part != null -> Days(first, last, unit = part.unit)
+            else -> Days(earlier.first, last, unit = unit)
+        }
+    }
+
+    private fun name(days: Days, today: LocalDate): NamedPeriod {
+        val (preposition, name) = days.words ?: words(days, today)
+        return NamedPeriod(period(days, today), preposition, name)
+    }
+
+    private fun words(days: Days, today: LocalDate): Words {
+        val last = minOf(days.last, today)
+        val soFar = if (days.last >= today) "so far in " else "in "
+        val isWhole = days.unit != null && calendar(0, days.unit, days.first).isSameAs(days)
+        // The most recent November needs no year.
+        val isLongAgo = days.first.plusYears(1) <= today.withDayOfMonth(if (days.unit == "month") 1 else today.dayOfMonth)
+        fun date(date: LocalDate, withYear: Boolean = isLongAgo) = date.format(if (withYear) DATE_AND_YEAR else DATE)
+        return when {
+            days.first == today -> Words("so far ", "today")
+            last == today.minusDays(1) && days.first == last -> Words("", "yesterday")
+            days.first == last -> Words("on ", date(last))
+            isWhole && days.unit == "week" -> Words("in ", "the week of ${date(days.first)}")
+            isWhole && days.unit == "month" -> Words(soFar, days.first.format(if (isLongAgo) MONTH_AND_YEAR else MONTH_NAME))
+            isWhole && days.unit == "year" -> Words(soFar, days.first.year.toString())
+            last == today -> Words("since ", date(days.first))
+            days.first.year != last.year -> Words("from ", "${date(days.first, withYear = true)} to ${date(last, withYear = true)}")
+            days.first.month != last.month -> Words("from ", "${date(days.first, withYear = false)} to ${date(last)}")
+            else -> Words("from ", "${date(days.first, withYear = false)} to ${last.dayOfMonth}" + if (isLongAgo) ", ${last.year}" else "")
+        }
+    }
+
+    private val DATE = DateTimeFormatter.ofPattern("MMMM d", Locale.ENGLISH)
+    private val DATE_AND_YEAR = DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.ENGLISH)
+    private val MONTH_NAME = DateTimeFormatter.ofPattern("MMMM", Locale.ENGLISH)
+    private val MONTH_AND_YEAR = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)
+
+    private fun day(date: LocalDate) = Days(date, date, unit = "day")
 
     /** The day, week, month, quarter or year that is [count] before the current one. */
     private fun calendar(count: Long, unit: String, today: LocalDate): Days {
-        val (current, step) = when (unit.first()) {
-            'd' -> today to ChronoUnit.DAYS
-            'w' -> today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) to ChronoUnit.WEEKS
-            'm' -> today.withDayOfMonth(1) to ChronoUnit.MONTHS
-            'q' -> today.with(IsoFields.DAY_OF_QUARTER, 1) to IsoFields.QUARTER_YEARS
-            'y' -> today.withDayOfYear(1) to ChronoUnit.YEARS
-            else -> unclear()
+        val step = step(unit)
+        val (name, current) = when (step) {
+            ChronoUnit.DAYS -> "day" to today
+            ChronoUnit.WEEKS -> "week" to today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            ChronoUnit.MONTHS -> "month" to today.withDayOfMonth(1)
+            ChronoUnit.YEARS -> "year" to today.withDayOfYear(1)
+            else -> "quarter" to today.with(IsoFields.DAY_OF_QUARTER, 1)
         }
         val first = current.minus(count, step)
-        return Days(first, first.plus(1, step).minusDays(1))
+        val words = when {
+            name == "day" || count > 1 -> null
+            count == 0L -> Words("so far ", "this $name")
+            else -> Words("", "last $name")
+        }
+        return Days(first, first.plus(1, step).minusDays(1), unit = name, words = words)
+    }
+
+    private fun step(unit: String): TemporalUnit = when (unit.first()) {
+        'd' -> ChronoUnit.DAYS
+        'w' -> ChronoUnit.WEEKS
+        'm' -> ChronoUnit.MONTHS
+        'q' -> IsoFields.QUARTER_YEARS
+        'y' -> ChronoUnit.YEARS
+        else -> unclear()
     }
 
     private fun rolling(count: Long, unit: String, today: LocalDate): Days {
@@ -306,7 +526,8 @@ internal object PeriodParser {
             'q' -> count * 90
             else -> count * 365
         }
-        return if (days > 0) Days(today.minusDays(days - 1), today, rolling = true) else unclear()
+        if (days <= 0) unclear()
+        return Days(today.minusDays(days - 1), today, rolling = true, words = Words("in ", "the last $days days").takeIf { days > 1 })
     }
 
     private fun date(day: String, month: String, year: String, today: LocalDate): Days {
@@ -314,7 +535,7 @@ internal object PeriodParser {
         return if (year.isEmpty()) yearly(if (date > today) date.minusYears(1) else date) else day(date)
     }
 
-    private fun yearly(date: LocalDate): Days = Days(date, date, earlier = { yearly(date.minusYears(1)) })
+    private fun yearly(date: LocalDate): Days = day(date).copy(earlier = { yearly(date.minusYears(1)) })
 
     private fun month(last: Boolean, name: String, year: String, today: LocalDate): Days {
         val month = YearMonth.of(year(year, today), monthNumber(name))
@@ -327,21 +548,24 @@ internal object PeriodParser {
         }
     }
 
-    private fun month(month: YearMonth): Days = Days(month.atDay(1), month.atEndOfMonth(), earlier = { month(month.minusYears(1)) })
+    private fun month(month: YearMonth): Days =
+        Days(month.atDay(1), month.atEndOfMonth(), earlier = { month(month.minusYears(1)) }, unit = "month")
 
     private fun dayOfMonth(day: Int, month: YearMonth): Days =
         day(month.atDay(day)).copy(earlier = { dayOfMonth(day, month.minusMonths(1)) })
 
     private fun weekday(name: String, today: LocalDate): Days =
         weekly(today.with(TemporalAdjusters.previous(DayOfWeek.valueOf(name.uppercase(Locale.ROOT)))))
+            .copy(words = Words("on ", name.replaceFirstChar { it.uppercaseChar() }))
 
-    private fun weekly(date: LocalDate): Days = Days(date, date, earlier = { weekly(date.minusWeeks(1)) })
+    private fun weekly(date: LocalDate): Days = day(date).copy(earlier = { weekly(date.minusWeeks(1)) })
 
     /** On a Saturday or Sunday, "last weekend" is not the current one. */
     private fun weekend(last: Boolean, today: LocalDate): Days {
         val saturday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.SATURDAY))
+        val isNow = !last && today.dayOfWeek >= DayOfWeek.SATURDAY
         val first = if (last && today.dayOfWeek >= DayOfWeek.SATURDAY) saturday.minusWeeks(1) else saturday
-        return Days(first, first.plusDays(1))
+        return Days(first, first.plusDays(1), words = if (isNow) Words("so far ", "this weekend") else Words("", "last weekend"))
     }
 
     private fun year(text: String, today: LocalDate): Int = when (text) {
