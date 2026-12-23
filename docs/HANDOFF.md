@@ -13,8 +13,14 @@ Checked:
   version code 18, the same signer as 0.3.6, and the new code is in it.
 - The code of both apps shows the right days for all 50 pairs of periods in
   `compared-periods.tsv`.
+- On the owner's Fold (Android 17), updated in place from 0.3.3 together with Cannsheet 1.15.3 and
+  Poop Schedule 2.0.1. The installed file is the public APK, and the data folder and the first
+  install date stayed the same. Seven questions were asked in the two apps: three comparisons with
+  last week, yesterday in each app, the stash, and one about smoking in Poop Schedule that was
+  asked back. The counts match the calendars on the start screens of both apps. The rule answered
+  within about 4 seconds, the model within 14. No app crashed.
 
-Not checked: anything on a phone, including the update from 0.3.6.
+Not checked: a daily summary written by 0.3.7, and a download of the model on the phone.
 
 ## Questions that compare two periods (23 Dec 2026)
 
