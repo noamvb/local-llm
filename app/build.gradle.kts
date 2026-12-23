@@ -35,8 +35,8 @@ android {
     // knownSigner permission flag used to gate the inference service requires API 31.
     minSdk = 31
     targetSdk = 36
-    versionCode = 17
-    versionName = "0.3.6"
+    versionCode = 18
+    versionName = "0.3.7"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
