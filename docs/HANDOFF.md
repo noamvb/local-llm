@@ -52,8 +52,13 @@ Checked, on a Linux machine:
 
 Not checked: anything on a phone.
 
-Not fixed here: the daily summaries still ask for `PREVIOUS_EQUAL_PERIOD` and get one period. A
-question about pain or urgency in one period still gets the counts of blood and mucus as well.
+Not fixed here: the daily summaries still ask for `PREVIOUS_EQUAL_PERIOD` and get one period.
+
+Also not fixed: a question about pain, urgency or straining in one period gets the counts of blood,
+mucus and incomplete evacuation instead. The router never asks for `POOP_RATING_AVERAGES` there, so
+"Did I have pain last week?" is answered without the pain ratings, and "Any symptoms last week?"
+leaves them out too. "Was there mucus last week?" gets the number of entries. Seen on `02d0ab3` with
+the router and the counting code of Poop Schedule 2.0.1, and made-up entries.
 
 ## 0.3.6 (22 Dec 2026)
 
