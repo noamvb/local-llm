@@ -1,5 +1,38 @@
 # Handoff
 
+## Questions that compare two periods (23 Dec 2026)
+
+"Did I smoke more than last week?" was answered for one of the two weeks. Now LocalLLM asks the
+apps for both, and `PeriodComparison` words the answer without the model.
+`docs/ASSISTANT_ARCHITECTURE.md` has the rules, `docs/DECISIONS.md` the reasons. The contract and
+the client copy are unchanged. Not released yet.
+
+Four things to know:
+
+- The saved period is `<period> vs <period>`. Cannsheet up to 1.15.2 and Poop Schedule up to 2.0.0
+  don't know this text and leave out the line with the days.
+- "Did I smoke more this week?" is now a comparison too, with last week. So is "Am I smoking less?",
+  with the last 30 days and the 30 days before.
+- Asked in Poop Schedule, a question about smoking or purchases needs "Also use Cannsheet". It was
+  answered with the entries of Poop Schedule before.
+- "Straining" was taken for a cannabis strain, and "potty" for pot. Neither is any more.
+
+Checked, on a Linux machine:
+
+- `./gradlew testDebugUnitTest assembleDebug lintDebug`: **PASS**; 388 app and 45 client tests,
+  0 lint errors. An init script outside the repository fetched Robolectric's files from a mirror.
+- `bash scripts/localllm_v1_client.sh check-local` and `git diff --check`: **PASS**.
+- The new tests for the router and the orchestrator fail on the old code. The two test classes for
+  comparisons need code that it does not have.
+- 62 comparison answers from the counting code of both apps, with made-up entries, read one by one.
+- Android runs `java.util.regex` on ICU, the unit tests do not. All 87 patterns find the same in
+  ICU 74, in 1,038 texts from questions and answers.
+
+Not checked: anything on a phone.
+
+Not fixed here: the daily summaries still ask for `PREVIOUS_EQUAL_PERIOD` and get one period. A
+question about pain or urgency in one period still gets the counts of blood and mucus as well.
+
 ## 0.3.6 (22 Dec 2026)
 
 Version 0.3.6 (17) answers for the days that a question names, see below (#53). #54 raised the
@@ -58,8 +91,8 @@ Found on the way, not fixed here:
   Verification" when the Assistant asked back or refused. Cannsheet 1.15.2 (22 Dec 2026) fixes both.
   Like Poop Schedule, it reads the days from the text of the saved period, such as
   `LastDays(days=30)`. If these classes or fields are renamed, the line vanishes in both apps.
-- A question that compares two periods is answered for the first one only. Neither app reads
-  `comparison`.
+- A question that compared two periods was answered for the first one only. Fixed on 23 December,
+  see above.
 
 ## Merged branches (22 Dec 2026)
 
