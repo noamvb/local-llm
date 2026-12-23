@@ -151,6 +151,8 @@ Source-specific rules include:
 - A rating does not say how often there was any pain or straining. LocalLLM asks for those
   entries with the filter `poop.symptom` and names the fact "Entries with pain". There is no
   such filter for urgency.
+- "Time" is the time of day, unless a question to Poop Schedule asks how long it takes: "my
+  average time", "time on the toilet", "how much time". Then it is the average duration.
 - Exact dates and a named Cannsheet product require explicit wording. Inactivity is used
   only when explicitly requested.
 - Medical, diagnostic, causal, treatment, advice, write-shaped, raw-row, and unsupported

@@ -88,6 +88,18 @@ internal object DeterministicQueryRouter {
     private val COMPARES_EACH_OTHER = Regex("\\bcompar\\w*\\b(?!.*\\b(?:to|with|than|versus|vs|against)\\b)")
     private val TIME_SPENT = Regex("\\b(?:spen[dt]|spending|takes?|took)\\b.*\\btime\\b|\\btime\\b.*\\b(?:spen[dt]|spending|takes?|took)\\b")
 
+    /** "Time on the toilet" is how long it takes, but not in "What time ...?" or "the last time in the bathroom". */
+    private val TIME_ON_TOILET = Regex(
+        "(?<!\\bwhat |\\bwhich |\\blast |\\bfirst )\\btime (?:(?:spent|sitting) )?(?:on|in) the (?:toilet|bathroom|washroom|restroom|loo|potty)\\b|" +
+            "\\b(?:toilet|bathroom) time\\b|\\btime per (?:visit|poop|entry|session|trip|bowel movement)\\b",
+    )
+
+    /** "My average time" is how long it takes too. "The average time I go", "of day" and "on average, what time" are not. */
+    private val AMOUNT_OF_TIME = Regex(
+        "\\b(?:(?:average|mean) (?!(?:what|which|start\\w*|end|finish\\w*) )(?:\\w+ )?|much |more |less )time\\b" +
+            "(?! (?:of|since|until|before|after)\\b| (?:that |when |at which )?i (?:\\w+ )?(?:go|went|poop\\w*|start\\w*)\\b| to (?:go|poop)\\b)",
+    )
+
     /** Next to cannabis, "Did I go more?" asks for Poop Schedule, but "Did it go up?" and "Did I go through more?" do not. */
     private val I_GO = Regex("\\b(?:i|me|i've|i'm) (?:\\w+ )?(?:go|going|went|gone)\\b(?! (?:to|up|down|back|through|over|without|with|for)\\b)")
 
@@ -197,6 +209,12 @@ internal object DeterministicQueryRouter {
         // 6. Metrics
         val symptoms = if (AppSource.POOP_SCHEDULE in sources) askedSymptoms else emptySet()
         val metrics = mutableListOf<MetricId>()
+        val betweenEntries = lower.contains("between") && !PeriodParser.BETWEEN_DAYS.containsMatchIn(lower)
+        // Without the words for how long it takes, what is left of "time" is about the time of day. "The average time
+        // between entries" keeps the time of day: with the interval alone, the model counts entries that no fact has.
+        val timeTaken = listOfNotNull(TIME_ON_TOILET, AMOUNT_OF_TIME.takeUnless { betweenEntries })
+        val withoutTimeTaken = if (AppSource.POOP_SCHEDULE in sources) timeTaken.fold(lower) { text, words -> text.replace(words, " ") } else lower
+        val asksForTimeOfDay = withoutTimeTaken.contains("time") || lower.contains("morning") || lower.contains("evening") || lower.contains("night")
         if (sources.contains(AppSource.CANNSHEET)) {
             if (Regex("\\bspend\\b").containsMatchIn(lower) || lower.contains("spent") || lower.contains("spending") || lower.contains("cost") || lower.contains("dollar") || lower.contains("price") || lower.contains("paid")) {
                 metrics.add(MetricId.CANNSHEET_RECORDED_SPEND)
@@ -209,7 +227,7 @@ internal object DeterministicQueryRouter {
             if (lower.contains("inventory") || lower.contains("remaining") || lower.contains("stash")) {
                 metrics.add(MetricId.CANNSHEET_INVENTORY_REMAINING)
             }
-            if (lower.contains("time") || lower.contains("morning") || lower.contains("evening") || lower.contains("night")) {
+            if (asksForTimeOfDay) {
                 metrics.add(MetricId.CANNSHEET_TIME_BAND_COUNTS)
             }
             if (lower.contains("weekday") || lower.contains("weekend") || lower.contains("day of week")) {
@@ -235,10 +253,10 @@ internal object DeterministicQueryRouter {
                 metrics.add(MetricId.POOP_SIZE_COUNTS)
             }
             metrics.addAll(symptoms.map { it.metric })
-            if (lower.contains("duration") || lower.contains("long") || lower.contains("minutes") || TIME_SPENT.containsMatchIn(lower)) {
+            val asksForTimeTaken = TIME_SPENT.containsMatchIn(lower) || timeTaken.any { it.containsMatchIn(lower) }
+            if (lower.contains("duration") || lower.contains("long") || lower.contains("minutes") || asksForTimeTaken) {
                 metrics.add(MetricId.POOP_AVERAGE_DURATION)
             }
-            val betweenEntries = lower.contains("between") && !PeriodParser.BETWEEN_DAYS.containsMatchIn(lower)
             if (lower.contains("interval") || betweenEntries || lower.contains("gap")) {
                 metrics.add(MetricId.POOP_AVERAGE_INTERVAL)
             }
@@ -247,7 +265,7 @@ internal object DeterministicQueryRouter {
                 if (lower.contains("frequency") || lower.contains("per week") || lower.contains("often")) {
                     metrics.add(MetricId.POOP_FREQUENCY_PER_WEEK)
                 }
-                if (lower.contains("time") || lower.contains("morning") || lower.contains("evening") || lower.contains("night")) {
+                if (asksForTimeOfDay) {
                     metrics.add(MetricId.POOP_TIME_BAND_COUNTS)
                 }
             }
