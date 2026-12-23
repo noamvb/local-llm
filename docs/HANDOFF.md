@@ -1,11 +1,27 @@
 # Handoff
 
+## 0.3.7 (23 Dec 2026)
+
+Version 0.3.7 (18) compares two periods, see below (#58). #59 raised the version. The contract and
+the client copy are unchanged, so no other app needs an update. Cannsheet 1.15.3 and Poop Schedule
+2.0.1 are the first versions that show the days of both periods.
+
+Checked:
+
+- CI on `9be267d`, the released commit: **PASS**; unit tests, lint and the debug build.
+- The [public APK](https://github.com/noamvb/local-llm/releases/tag/v0.3.7): checksum, package,
+  version code 18, the same signer as 0.3.6, and the new code is in it.
+- The code of both apps shows the right days for all 50 pairs of periods in
+  `compared-periods.tsv`.
+
+Not checked: anything on a phone, including the update from 0.3.6.
+
 ## Questions that compare two periods (23 Dec 2026)
 
 "Did I smoke more than last week?" was answered for one of the two weeks. Now LocalLLM asks the
 apps for both, and `PeriodComparison` words the answer without the model.
 `docs/ASSISTANT_ARCHITECTURE.md` has the rules, `docs/DECISIONS.md` the reasons. The contract and
-the client copy are unchanged. Not released yet.
+the client copy are unchanged. Released as 0.3.7 (18).
 
 Four things to know:
 
