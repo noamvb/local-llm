@@ -1,5 +1,20 @@
 # Handoff
 
+## 0.3.8 (23 Dec 2026)
+
+Version 0.3.8 (19) answers questions about symptoms, see below (#63). #64 raised the version. The
+contract and the client copy are unchanged, so no other app needs an update.
+
+Checked:
+
+- CI on `b8c0239`, the released commit: **PASS**; unit tests, lint and the debug build.
+- The [public APK](https://github.com/noamvb/local-llm/releases/tag/v0.3.8): checksum, package,
+  version code 19, the same signer as 0.3.7, and the new code is in it.
+- 16 more answers by the model on a computer, about pain and smoking together, with facts from both
+  apps: the right numbers, and none names a cause.
+
+Not checked: anything on a phone.
+
 ## Questions about symptoms (23 Dec 2026)
 
 "Did I have pain last week?" was answered with the counts of blood and mucus, and "Was there mucus
@@ -7,7 +22,7 @@ last week?" with the number of entries. Now an answer is about the symptoms that
 for pain and straining, the entries that have it and the average rating; for urgency the average
 rating; for blood, mucus and incomplete evacuation the count. "Symptoms" in general are all six.
 `docs/ASSISTANT_ARCHITECTURE.md` has the rules, `docs/DECISIONS.md` the reasons. The contract and
-the client copy are unchanged, so no other app needs an update.
+the client copy are unchanged. Released as 0.3.8 (19).
 
 Four things to know:
 
