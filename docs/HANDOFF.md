@@ -1,12 +1,27 @@
 # Handoff
 
+## 0.3.10 (23 Dec 2026)
+
+Version 0.3.10 (21) answers "What was my average time on the toilet?" with the duration, see below
+(#70). #71 raised the version. The contract and the client copy are unchanged, so no other app needs
+an update.
+
+Checked:
+
+- CI on `4c3d68a`, the released commit: **PASS**; unit tests, lint and the debug build.
+- The [public APK](https://github.com/noamvb/local-llm/releases/tag/v0.3.10): checksum, package,
+  version code 21, the same signer as 0.3.9, and the new code is in it.
+
+Not checked: anything on a phone.
+
 ## Average time (23 Dec 2026)
 
 "What was my average time on the toilet?" was answered with the entries in the morning, afternoon,
 evening and night. Every question with "time" was about the time of day. Now "my average time",
 "time on the toilet" and "how much time" ask Poop Schedule for the average duration alone. "What
 time do I usually go?" and "the average time I go" are still about the time of day. Questions that
-only Cannsheet answers are unchanged, and so are the contract and the client copy.
+only Cannsheet answers are unchanged, and so are the contract and the client copy. Released as
+0.3.10 (21).
 
 "The average time between visits" still gets the time of day next to the interval. With the interval
 alone, the model often wrote "you have two entries", which no fact says, and the answer check
