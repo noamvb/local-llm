@@ -12,7 +12,12 @@ Checked:
 - The [public APK](https://github.com/noamvb/local-llm/releases/tag/v0.3.10): checksum, package,
   version code 21, the same signer as 0.3.9, and the new code is in it.
 
-Not checked: anything on a phone.
+- On the owner's phone, updated over 0.3.9 with adb: the installed file is the public one and the
+  data was kept. In Poop Schedule 2.0.2, "my average time on the toilet", "how much time", the usual
+  time of day, the time between visits and a comparison with last week each got an answer. The
+  averages agree with the entries in the history. No crash.
+
+Not checked: Cannsheet, a daily summary written by 0.3.10, and the switch for both apps on the phone.
 
 ## Average time (23 Dec 2026)
 
@@ -38,7 +43,7 @@ Checked, on a Linux machine:
   them, all to "What was my average time on the toilet last week?" (40 answers): the model had added
   "This average was calculated based on the recorded data", which names no fact.
 
-Not checked: anything on a phone.
+Tried on the owner's phone with 0.3.10, see above.
 
 ## 0.3.9 (23 Dec 2026)
 
