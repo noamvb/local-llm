@@ -57,7 +57,7 @@ jobs:
           java-version: '17'
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
       # Robolectric downloads this 200 MB file while the tests run, and Maven Central sometimes
       # refuses GitHub's runners with HTTP 429. A kept file needs no download.
