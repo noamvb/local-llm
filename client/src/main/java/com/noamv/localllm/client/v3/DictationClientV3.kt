@@ -4,8 +4,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.content.pm.PackageManager
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
+import com.noamv.localllm.client.LocalLlmClient
+import com.noamv.localllm.client.TrustedServiceResolver
 import com.noamv.localllm.contract.v3.DictationCapabilities
 import com.noamv.localllm.contract.v3.DictationContractV3
 import com.noamv.localllm.contract.v3.DictationRequest
@@ -14,6 +17,10 @@ import com.noamv.localllm.contract.v3.StructureRequest
 import com.noamv.localllm.contract.v3.StructureResultFields
 import com.noamv.localllm.v3.IDictationCallbackV3
 import com.noamv.localllm.v3.IDictationServiceV3
+import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
@@ -34,6 +41,7 @@ class DictationClientV3(
     private val requestTimeoutMillis: Long = 45_000L,
 ) {
     private val appContext = context.applicationContext ?: context
+    private val resolver by lazy { TrustedServiceResolver(appContext) }
 
     class Unavailable(message: String, cause: Throwable? = null) : Exception(message, cause)
     class DictationFailed(val code: Int, message: String, val retryable: Boolean) : Exception(message)
@@ -176,28 +184,31 @@ class DictationClientV3(
     private suspend fun <T> withService(block: suspend (IDictationServiceV3) -> T): T =
         suspendCancellableCoroutine { continuation ->
             val unbound = AtomicBoolean(false)
+            val work = BoundServiceWork()
             lateinit var connection: ServiceConnection
             fun cleanup() {
                 if (unbound.compareAndSet(false, true)) runCatching { appContext.unbindService(connection) }
             }
             connection = object : ServiceConnection {
                 override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+                    try {
+                        // Checked again, in case the package was replaced while binding.
+                        verifyHost()
+                        if (name?.packageName != servicePackageName) {
+                            throw Unavailable("The connected dictation service changed")
+                        }
+                    } catch (error: Throwable) {
+                        cleanup()
+                        if (continuation.isActive) continuation.resumeWithException(error)
+                        return
+                    }
                     val service = binder?.let(IDictationServiceV3.Stub::asInterface)
                     if (service == null) {
                         cleanup()
                         if (continuation.isActive) continuation.resumeWithException(Unavailable("Dictation service returned no Binder"))
                         return
                     }
-                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
-                        try {
-                            val value = block(service)
-                            if (continuation.isActive) continuation.resume(value)
-                        } catch (error: Throwable) {
-                            if (continuation.isActive) continuation.resumeWithException(error)
-                        } finally {
-                            cleanup()
-                        }
-                    }
+                    work.start(continuation, ::cleanup) { block(service) }
                 }
 
                 override fun onServiceDisconnected(name: ComponentName?) {
@@ -218,6 +229,12 @@ class DictationClientV3(
             val intent = Intent("com.noamv.localllm.v3.action.BIND_DICTATION").apply {
                 component = ComponentName(servicePackageName, "com.noamv.localllm.service.InferenceService")
             }
+            try {
+                verifyHost()
+            } catch (error: Throwable) {
+                continuation.resumeWithException(error)
+                return@suspendCancellableCoroutine
+            }
             val bound = try {
                 appContext.bindService(intent, connection, Context.BIND_AUTO_CREATE)
             } catch (error: Throwable) {
@@ -230,6 +247,68 @@ class DictationClientV3(
                 continuation.resumeWithException(Unavailable("bindService returned false for dictation service"))
                 return@suspendCancellableCoroutine
             }
-            continuation.invokeOnCancellation { cleanup() }
+            work.cancelWith(continuation, ::cleanup)
         }
+
+    /** Refuses to talk to a service that is not LocalLLM, before any audio or text is sent. */
+    private fun verifyHost() {
+        val trusted = try {
+            isDictationHostTrusted(
+                servicePackageName = servicePackageName,
+                isPinnedLocalLlm = {
+                    resolver.resolve()
+                    true
+                },
+                isSignedLikeCaller = {
+                    appContext.packageManager.checkSignatures(appContext.packageName, it) ==
+                        PackageManager.SIGNATURE_MATCH
+                },
+            )
+        } catch (error: Exception) {
+            throw Unavailable(error.message ?: "Could not verify the dictation service", error)
+        }
+        if (!trusted) throw Unavailable("The dictation service signature is not trusted")
+    }
+}
+
+/**
+ * The released LocalLLM must be signed with its pinned key. A caller that names another package,
+ * as a sandbox build does, gets it only if that package is signed with the caller's own key.
+ */
+internal fun isDictationHostTrusted(
+    servicePackageName: String,
+    isPinnedLocalLlm: () -> Boolean,
+    isSignedLikeCaller: (String) -> Boolean,
+): Boolean = if (servicePackageName == LocalLlmClient.LOCALLLM_PACKAGE) {
+    isPinnedLocalLlm()
+} else {
+    isSignedLikeCaller(servicePackageName)
+}
+
+/**
+ * The work done while the service is bound. It runs in its own scope, so it must be cancelled
+ * with the caller; only then does the cancel reach the service.
+ */
+internal class BoundServiceWork {
+    private val job = Job()
+
+    fun <T> start(caller: CancellableContinuation<T>, onDone: () -> Unit, block: suspend () -> T) {
+        CoroutineScope(Dispatchers.Default + job).launch {
+            try {
+                val value = block()
+                if (caller.isActive) caller.resume(value)
+            } catch (error: Throwable) {
+                if (caller.isActive) caller.resumeWithException(error)
+            } finally {
+                onDone()
+            }
+        }
+    }
+
+    fun <T> cancelWith(caller: CancellableContinuation<T>, cleanup: () -> Unit) {
+        caller.invokeOnCancellation {
+            job.cancel()
+            cleanup()
+        }
+    }
 }
