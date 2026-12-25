@@ -320,6 +320,12 @@ Result (`resultJson`): `{"requestId":"<id>","text":"And so my fellow Americans, 
 
 ### Structure
 
+Each structure request runs in a new model conversation. The reply's token limit grows with the
+length of `text`; a reply that is still cut off is error 7, so keep the original text then.
+
+While the owner's master switch is off, the v1 service answers `INVALID_REQUEST` and
+`transcribe` and `structure` answer error 1.
+
 `structure(requestJson, callback)` classifies one dictated sentence and returns a small JSON
 object using the resident Gemma model. The request is
 `{"text":"remind me to buy milk tomorrow","kinds":["todo","note"]}`. `text` must be

@@ -233,6 +233,33 @@ class DictationServiceV3BinderTest {
         advanceUntilIdle()
     }
 
+    @Test
+    fun masterSwitchOffRefusesDictationAndStructureWithoutLoadingAModel() = runTest {
+        val speech = FakeEngine()
+        val llm = FakeLlmEngine()
+        val prewarmCount = AtomicInteger()
+        val service = makeBinder(
+            speech,
+            llmEngine = llm,
+            prewarmModel = prewarmCount::incrementAndGet,
+            isEnabled = { false },
+        )
+        val dictation = RecordingCallback()
+        val structure = RecordingCallback()
+
+        service.getApiVersion()
+        service.getCapabilitiesJson()
+        service.transcribe(null, requestJson(), dictation)
+        service.structure(structureRequestJson(), structure)
+        advanceUntilIdle()
+
+        assertEquals(DictationError.UNAUTHORIZED, dictation.errorCode)
+        assertEquals(DictationError.UNAUTHORIZED, structure.errorCode)
+        assertEquals(0, speech.calls)
+        assertEquals(0, llm.calls)
+        assertEquals(0, prewarmCount.get())
+    }
+
     private fun CoroutineScope.makeBinder(
         fake: FakeEngine,
         authorizer: (Int) -> String = { "com.noamv.inbox" },
@@ -240,6 +267,7 @@ class DictationServiceV3BinderTest {
         llmEngine: FakeLlmEngine = FakeLlmEngine(),
         prewarmModel: () -> Unit = {},
         onInferenceActivity: () -> Unit = {},
+        isEnabled: () -> Boolean = { true },
     ): DictationServiceV3Binder = DictationServiceV3Binder(
         scope = this,
         callerAuthorizer = authorizer,
@@ -247,6 +275,7 @@ class DictationServiceV3BinderTest {
         llmEngine = llmEngine,
         prewarmModel = prewarmModel,
         onInferenceActivity = onInferenceActivity,
+        isEnabled = isEnabled,
         getCallingUid = { 1234 },
         readAudio = readAudio,
     )
