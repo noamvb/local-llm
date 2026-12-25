@@ -99,14 +99,15 @@ class DictationClientV3(
                         ),
                     )
                 } catch (error: Throwable) {
-                    descriptor.close()
                     if (terminal.compareAndSet(false, true)) continuation.resumeWithException(Unavailable("Failed to start dictation", error))
                     return@suspendCancellableCoroutine
+                } finally {
+                    // The service has its own copy of the descriptor once the call returns.
+                    runCatching { descriptor.close() }
                 }
                 continuation.invokeOnCancellation {
                     if (terminal.compareAndSet(false, true)) {
                         requestId.get()?.let { runCatching { service.cancel(it) } }
-                        runCatching { descriptor.close() }
                     }
                 }
             }
