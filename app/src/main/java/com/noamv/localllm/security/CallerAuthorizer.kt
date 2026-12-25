@@ -49,6 +49,13 @@ internal class CallerAuthorizer(context: Context) {
         enforceAuthorizedCaller(uid)
     }
 
+    /** Whether [packageName] is installed and signed as one of the approved apps. */
+    fun isApprovedPackage(packageName: String): Boolean =
+        CallerAuthorizationPolicy.isAuthorized(
+            listOfNotNull(packageManager.signingIdentityOrNull(packageName)),
+            approvedCallers,
+        )
+
     fun enforceAuthorizedCaller(uid: Int): String {
         val packages = packageManager.getPackagesForUid(uid).orEmpty().distinct()
         val identities = packages.mapNotNull { packageName ->
