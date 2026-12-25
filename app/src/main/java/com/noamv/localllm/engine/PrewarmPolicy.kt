@@ -13,3 +13,10 @@ import com.noamv.localllm.contract.EngineStatus
  */
 internal fun shouldPrewarmOnBind(status: EngineStatus): Boolean =
     status.modelDownloaded && status.state == EngineState.MODEL_MISSING
+
+/** [onLoaded] starts the idle timer, so a model that nothing goes on to use is still unloaded. */
+internal suspend fun prewarmInstalledModel(engine: LlmEngine, onLoaded: () -> Unit) {
+    if (!shouldPrewarmOnBind(engine.status.value)) return
+    engine.prepare()
+    onLoaded()
+}
