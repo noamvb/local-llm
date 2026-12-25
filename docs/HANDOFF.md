@@ -1,5 +1,25 @@
 # Handoff
 
+## 0.3.11 (25 Dec 2026)
+
+Version 0.3.11 (22) brings the fixes from the review of all repositories (#74). #75 only names the
+outside build steps by their exact version, and #76 raised the version.
+
+The client copy changed, but only for dictation: `DictationClientV3` checks LocalLLM's signature
+before it sends a recording, and a cancelled request reaches the service. Inbox is the only app that
+uses it, and its next version has the new copy. Poop Schedule and Cannsheet don't use dictation, so
+they need no update. The older Inbox keeps working, because the service contract is the same.
+
+Checked:
+
+- CI on `ee07663`, the released commit: **PASS**; unit tests, lint and the debug build.
+- The [public APK](https://github.com/noamvb/local-llm/releases/tag/v0.3.11): checksum, package,
+  version code 22, no debug build, and the same signer and permissions as 0.3.10.
+- On a phone (Android 17), installed over 0.3.10 with `adb install -r`: same app ID and data folder,
+  the installed file has the published checksum, the first screen shows the same as before, no crash.
+
+Not tried: a request to the model, and dictation from Inbox with the new client copy.
+
 ## 0.3.10 (23 Dec 2026)
 
 Version 0.3.10 (21) answers "What was my average time on the toilet?" with the duration, see below
