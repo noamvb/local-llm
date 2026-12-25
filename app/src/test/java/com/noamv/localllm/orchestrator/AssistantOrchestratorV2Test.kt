@@ -996,6 +996,60 @@ class AssistantOrchestratorV2Test {
         assertEquals("$THIS_WEEK vs $LAST_WEEK", savedComparison().period)
     }
 
+    @Test
+    fun testAFailedReadIsNotReportedAsNoRecords() = runTest {
+        val result = askWithAnswer { source ->
+            ProviderFactsResult(sourceApp = source, revision = "timeout", asOfTime = 1000L, timezone = "UTC", warnings = listOf("timed out"))
+        }
+
+        assertEquals("Could not read Cannsheet, so there is no answer.", result.finalOrEscapedText)
+        assertEquals(AssistantTerminalStatus.PARTIAL_SOURCE, result.status)
+    }
+
+    @Test
+    fun testASwitchedOffSourceIsNotReportedAsNoRecords() = runTest {
+        accessPolicy.setPoopScheduleEnabled(true)
+        accessPolicy.setCannsheetEnabled(false)
+
+        val result = askWithAnswer(client = "com.example.poopschedule") { source ->
+            ProviderFactsResult(sourceApp = source, revision = "rev-1", asOfTime = 1000L, timezone = "UTC")
+        }
+
+        assertEquals("Could not read Cannsheet, so there is no answer.", result.finalOrEscapedText)
+    }
+
+    @Test
+    fun testAComparisonWithAFailedReadSaysSo() = runTest {
+        val (result, _) = compareWithLastWeek { query ->
+            if (query.period == THIS_WEEK) {
+                cannsheetAnswer(entries = "6")
+            } else {
+                cannsheetAnswer(entries = null).copy(revision = "error")
+            }
+        }
+
+        assertEquals("Could not read Cannsheet, so there is no answer.", result.finalOrEscapedText)
+    }
+
+    private suspend fun askWithAnswer(
+        client: String = "com.example.cannsheet",
+        answer: (AppSource) -> ProviderFactsResult,
+    ): AssistantTerminalResult = AssistantOrchestratorV2(
+        engine = fakeEngine,
+        historyRepository = historyRepository,
+        accessPolicy = accessPolicy,
+        residencyCoordinator = residencyCoordinator,
+        factProviderQuery = { source, _ -> answer(source) },
+    ).executeTurn(
+        AssistantTurnRequest(
+            requestId = "req-unread",
+            threadId = "thread-unread",
+            initiatingClient = client,
+            question = "How much did I spend?",
+            defaultSource = AppSource.CANNSHEET,
+        ),
+    ) {}
+
     private suspend fun compareWithLastWeek(
         askCannsheet: (AggregateQuery) -> ProviderFactsResult,
     ): Pair<AssistantTerminalResult, List<AssistantEventType>> {

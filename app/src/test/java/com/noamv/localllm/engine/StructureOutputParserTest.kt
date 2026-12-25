@@ -6,6 +6,13 @@ import org.junit.Test
 
 class StructureOutputParserTest {
     @Test
+    fun aReplyCutOffMidSentenceIsAnError() {
+        assertThrows(IllegalArgumentException::class.java) {
+            StructureOutputParser.parse("{\"kind\":\"note\",\"text\":\"The first half of a long", setOf("todo", "note"))
+        }
+    }
+
+    @Test
     fun legacyEnvelopeWithSynonymsParses() {
         val raw = "{\"{\n  \"decision\": \"todo\",\n  \"confidence\": 1.0,\n  \"rewritten_text\": \"Buy milk tomorrow\"\n}\n}"
 

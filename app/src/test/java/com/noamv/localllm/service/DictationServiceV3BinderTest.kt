@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -111,6 +113,34 @@ class DictationServiceV3BinderTest {
         service.cancel(requestId)
         advanceUntilIdle()
         assertEquals(DictationError.CANCELLED, callback.errorCode)
+    }
+
+    @Test
+    fun transcriptionCancelledBeforeItStartsFreesTheSlot() = runTest {
+        val service = makeBinder(FakeEngine())
+        service.cancel(service.transcribe(null, requestJson(), RecordingCallback()))
+        advanceUntilIdle()
+        val next = RecordingCallback()
+
+        service.transcribe(null, requestJson(), next)
+        advanceUntilIdle()
+
+        assertNull(next.errorCode)
+        assertNotNull(next.resultJson)
+    }
+
+    @Test
+    fun structureCancelledBeforeItStartsFreesTheSlot() = runTest {
+        val service = makeBinder(FakeEngine())
+        service.cancel(service.structure(structureRequestJson(), RecordingCallback()))
+        advanceUntilIdle()
+        val next = RecordingCallback()
+
+        service.structure(structureRequestJson(), next)
+        advanceUntilIdle()
+
+        assertNull(next.errorCode)
+        assertNotNull(next.resultJson)
     }
 
     @Test
@@ -233,6 +263,33 @@ class DictationServiceV3BinderTest {
         advanceUntilIdle()
     }
 
+    @Test
+    fun masterSwitchOffRefusesDictationAndStructureWithoutLoadingAModel() = runTest {
+        val speech = FakeEngine()
+        val llm = FakeLlmEngine()
+        val prewarmCount = AtomicInteger()
+        val service = makeBinder(
+            speech,
+            llmEngine = llm,
+            prewarmModel = prewarmCount::incrementAndGet,
+            isEnabled = { false },
+        )
+        val dictation = RecordingCallback()
+        val structure = RecordingCallback()
+
+        service.getApiVersion()
+        service.getCapabilitiesJson()
+        service.transcribe(null, requestJson(), dictation)
+        service.structure(structureRequestJson(), structure)
+        advanceUntilIdle()
+
+        assertEquals(DictationError.UNAUTHORIZED, dictation.errorCode)
+        assertEquals(DictationError.UNAUTHORIZED, structure.errorCode)
+        assertEquals(0, speech.calls)
+        assertEquals(0, llm.calls)
+        assertEquals(0, prewarmCount.get())
+    }
+
     private fun CoroutineScope.makeBinder(
         fake: FakeEngine,
         authorizer: (Int) -> String = { "com.noamv.inbox" },
@@ -240,6 +297,7 @@ class DictationServiceV3BinderTest {
         llmEngine: FakeLlmEngine = FakeLlmEngine(),
         prewarmModel: () -> Unit = {},
         onInferenceActivity: () -> Unit = {},
+        isEnabled: () -> Boolean = { true },
     ): DictationServiceV3Binder = DictationServiceV3Binder(
         scope = this,
         callerAuthorizer = authorizer,
@@ -247,6 +305,7 @@ class DictationServiceV3BinderTest {
         llmEngine = llmEngine,
         prewarmModel = prewarmModel,
         onInferenceActivity = onInferenceActivity,
+        isEnabled = isEnabled,
         getCallingUid = { 1234 },
         readAudio = readAudio,
     )

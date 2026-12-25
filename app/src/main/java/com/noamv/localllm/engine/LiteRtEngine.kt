@@ -406,58 +406,64 @@ internal class LiteRtEngine internal constructor(
             val postPrepareAt = SystemClock.elapsedRealtime()
             val result = lifecycle.use(loader = { loadFirstInstalled { _, _ -> } }) { loaded ->
                 val createConversationStartedAt = SystemClock.elapsedRealtime()
+                var createConversationMs = 0L
                 val config = ConversationConfig(
                     systemInstruction = Contents.of(prompt.systemInstruction),
                     enableResponseFormat = true,
-                    maxOutputToken = 96,
+                    maxOutputToken = GenerationOutputPolicy.structureMaxOutputTokens(prompt.userMessage),
                     samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0),
                 )
-                // LiteRT-LM v0.16.1 Engine.kt:136-156 passes
-                // ExperimentalFlags.enableConversationConstrainedDecoding into the native
-                // conversation, while ExperimentalFlags.kt:44-50 defaults it to false.
-                // ResponseFormat.kt:33-44 confirms that json(String) expects a JSON Schema,
-                // and Conversation.kt:119-143 passes the response format on sendMessage.
-                val previousConstrainedDecoding = ExperimentalFlags.enableConversationConstrainedDecoding
-                ExperimentalFlags.enableConversationConstrainedDecoding = true
-                val conversation = try {
-                    structureConversation.getOrCreate(
-                        engine = loaded.handle,
-                        instruction = prompt.systemInstruction,
-                    ) {
-                        loaded.handle.createConversation(config)
-                    }
-                } finally {
-                    ExperimentalFlags.enableConversationConstrainedDecoding = previousConstrainedDecoding
-                }
-                val createConversationMs = SystemClock.elapsedRealtime() - createConversationStartedAt
-                val responseFormatStartedAt = SystemClock.elapsedRealtime()
-                val responseFormat = ResponseFormat.json(prompt.schema)
-                val responseFormatMs = SystemClock.elapsedRealtime() - responseFormatStartedAt
-                val sendMessageStartedAt = SystemClock.elapsedRealtime()
-                val message = conversation.sendMessage(
-                    prompt.userMessage,
-                    responseFormat = responseFormat,
-                )
-                val sendMessageMs = SystemClock.elapsedRealtime() - sendMessageStartedAt
-                val elapsed = SystemClock.elapsedRealtime() - startedAt
-                val prefill = SystemClock.elapsedRealtime() - postPrepareAt
-                _timings.update { timings ->
-                    timings.copy(
-                        lastTimeToFirstTokenMillis = elapsed,
-                        lastPrefillMillis = prefill,
-                        lastRequestWasWarm = warm,
-                        lastRequestDownloaded = false,
+                structureConversation.useFresh(
+                    engine = loaded.handle,
+                    instruction = prompt.systemInstruction,
+                    create = {
+                        // LiteRT-LM v0.16.1 Engine.kt:136-156 passes
+                        // ExperimentalFlags.enableConversationConstrainedDecoding into the native
+                        // conversation, while ExperimentalFlags.kt:44-50 defaults it to false.
+                        // ResponseFormat.kt:33-44 confirms that json(String) expects a JSON Schema,
+                        // and Conversation.kt:119-143 passes the response format on sendMessage.
+                        val previousConstrainedDecoding =
+                            ExperimentalFlags.enableConversationConstrainedDecoding
+                        ExperimentalFlags.enableConversationConstrainedDecoding = true
+                        try {
+                            loaded.handle.createConversation(config)
+                        } finally {
+                            ExperimentalFlags.enableConversationConstrainedDecoding =
+                                previousConstrainedDecoding
+                            createConversationMs =
+                                SystemClock.elapsedRealtime() - createConversationStartedAt
+                        }
+                    },
+                ) { conversation ->
+                    val responseFormatStartedAt = SystemClock.elapsedRealtime()
+                    val responseFormat = ResponseFormat.json(prompt.schema)
+                    val responseFormatMs = SystemClock.elapsedRealtime() - responseFormatStartedAt
+                    val sendMessageStartedAt = SystemClock.elapsedRealtime()
+                    val message = conversation.sendMessage(
+                        prompt.userMessage,
+                        responseFormat = responseFormat,
                     )
+                    val sendMessageMs = SystemClock.elapsedRealtime() - sendMessageStartedAt
+                    val elapsed = SystemClock.elapsedRealtime() - startedAt
+                    val prefill = SystemClock.elapsedRealtime() - postPrepareAt
+                    _timings.update { timings ->
+                        timings.copy(
+                            lastTimeToFirstTokenMillis = elapsed,
+                            lastPrefillMillis = prefill,
+                            lastRequestWasWarm = warm,
+                            lastRequestDownloaded = false,
+                        )
+                    }
+                    Log.i(
+                        TAG,
+                        "structure warm=$warm downloaded=false " +
+                            "totalMs=$elapsed prefillMs=$prefill " +
+                            "createConversationMs=$createConversationMs " +
+                            "responseFormatMs=$responseFormatMs sendMessageMs=$sendMessageMs " +
+                            "model=${loaded.build.id}",
+                    )
+                    message.toString()
                 }
-                Log.i(
-                    TAG,
-                    "structure warm=$warm downloaded=false " +
-                        "totalMs=$elapsed prefillMs=$prefill " +
-                        "createConversationMs=$createConversationMs " +
-                        "responseFormatMs=$responseFormatMs sendMessageMs=$sendMessageMs " +
-                        "model=${loaded.build.id}",
-                )
-                message.toString()
             }
             return result
         } catch (outOfMemory: OutOfMemoryError) {

@@ -22,12 +22,14 @@ import com.noamv.localllm.transfer.PromotionCommitState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -482,6 +484,26 @@ class ModelStoreTest {
         transfer.cancelAndJoin()
         withTimeout(2_000) { callCancelled.await() }
         assertEquals(prefix.toList(), partFile.readBytes().toList())
+    }
+
+    @Test
+    fun `pruning for a model load does not wait behind an active download`() = runBlocking {
+        partFile.writeBytes(payload.copyOf(7 * 1024))
+        val callStarted = CompletableDeferred<Unit>()
+        val callCancelled = CompletableDeferred<Unit>()
+        val store = ModelStore(
+            temporaryFolder.root,
+            clientBlockingUntilCancelled(callStarted, callCancelled),
+        )
+        val transfer = launch(Dispatchers.Default) { store.ensureAvailable(build) }
+        callStarted.await()
+
+        val prune = async(Dispatchers.Default) { store.pruneExcept(build) }
+        val finished = withTimeoutOrNull(1_000) { prune.await() }
+        transfer.cancelAndJoin()
+        prune.join()
+
+        assertEquals(0L, finished)
     }
 
     @Test

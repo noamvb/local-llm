@@ -142,11 +142,11 @@ internal class AssistantOrchestratorV2(
                     return answerComparison(request, query, routed.comparison, routed.symptoms, onEvent)
                 }
 
-                val (allFacts, allWarnings, latestAsOfTime) = askProviders(query, routed.symptoms)
+                val (allFacts, allWarnings, latestAsOfTime, unread) = askProviders(query, routed.symptoms)
 
                 // If no facts returned
                 if (allFacts.isEmpty()) {
-                    val noFactsResult = noFactsResult(allWarnings)
+                    val noFactsResult = noFactsResult(allWarnings, unread)
                     val historyId = historyRepository.recordTurn(
                         threadId = request.threadId,
                         turnId = request.requestId,
@@ -279,15 +279,26 @@ internal class AssistantOrchestratorV2(
         }
     }
 
-    private data class ProviderAnswers(val facts: List<FactEvidence>, val warnings: List<String>, val asOfTime: Long)
+    /** [unread] holds the apps that gave no answer, which is not the same as having no records. */
+    private data class ProviderAnswers(
+        val facts: List<FactEvidence>,
+        val warnings: List<String>,
+        val asOfTime: Long,
+        val unread: List<AppSource>,
+    )
 
     private suspend fun askProviders(query: AggregateQuery): ProviderAnswers {
         val askedAt = System.currentTimeMillis()
-        val results = query.sources.filter { accessPolicy.isSourceQueryAllowed(it.name) }.map { factProviderQuery(it, query) }
+        val (allowed, blocked) = query.sources.partition { accessPolicy.isSourceQueryAllowed(it.name) }
+        val results = allowed.map { factProviderQuery(it, query) }
+        val failed = allowed.zip(results)
+            .filter { (_, result) -> result.revision in FactProviderClient.FAILED_READ_REVISIONS }
+            .map { (source, _) -> source }
         return ProviderAnswers(
             facts = results.flatMap { it.facts },
             warnings = results.flatMap { it.warnings },
             asOfTime = results.maxOfOrNull { it.asOfTime }?.coerceAtLeast(askedAt) ?: askedAt,
+            unread = blocked + failed,
         )
     }
 
@@ -318,11 +329,21 @@ internal class AssistantOrchestratorV2(
         }
     }
 
-    private fun noFactsResult(warnings: List<String>) = AssistantTerminalResult(
+    private fun noFactsResult(warnings: List<String>, unread: List<AppSource>) = AssistantTerminalResult(
         status = AssistantTerminalStatus.PARTIAL_SOURCE,
-        finalOrEscapedText = "No data records found for the requested period.",
+        finalOrEscapedText = if (unread.isEmpty()) {
+            "No data records found for the requested period."
+        } else {
+            "Could not read ${unread.distinct().joinToString(" and ") { appName(it) }}, so there is no answer."
+        },
         limitations = warnings.distinct(),
     )
+
+    private fun appName(source: AppSource): String = when (source) {
+        AppSource.CANNSHEET -> "Cannsheet"
+        AppSource.POOP_SCHEDULE -> "Poop Schedule"
+        AppSource.UNKNOWN -> "the app"
+    }
 
     /** Needs no model: a rule writes the answer from the counts of both periods. */
     private suspend fun answerComparison(
@@ -335,9 +356,11 @@ internal class AssistantOrchestratorV2(
         val comparison = PeriodComparison(request.question, query, periods, symptoms)
         val (first, second) = comparison.queries.map { askProviders(it, symptoms) }
         val warnings = first.warnings + second.warnings
-        val answer = comparison.answer(first.facts, second.facts)
+        val unread = first.unread + second.unread
+        // With one period unread, the rule would say that the period has no numbers.
+        val answer = if (unread.isEmpty()) comparison.answer(first.facts, second.facts) else null
         val result = if (answer == null) {
-            noFactsResult(warnings)
+            noFactsResult(warnings, unread)
         } else {
             AssistantTerminalResult(
                 status = AssistantTerminalStatus.VALIDATED,

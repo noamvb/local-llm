@@ -10,6 +10,7 @@ import com.noamv.localllm.contract.v2.AggregateQuery
 import com.noamv.localllm.contract.v2.AppSource
 import com.noamv.localllm.contract.v2.AssistantContractV2
 import com.noamv.localllm.contract.v2.ProviderFactsResult
+import com.noamv.localllm.security.CallerAuthorizer
 import com.noamv.localllm.v2.IAssistantFactsCallbackV2
 import com.noamv.localllm.v2.IAssistantFactsProviderV2
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -20,6 +21,7 @@ import kotlin.coroutines.resume
 
 internal class FactProviderClient(
     private val context: Context,
+    private val isTrustedProvider: (String) -> Boolean = CallerAuthorizer(context)::isApprovedPackage,
 ) {
     private val appContext = context.applicationContext ?: context
 
@@ -34,6 +36,18 @@ internal class FactProviderClient(
                 asOfTime = System.currentTimeMillis(),
                 timezone = "UTC",
                 warnings = listOf("Unsupported source: $source"),
+            )
+        }
+
+        // The query says what the owner asked about, and the answer is shown as their records.
+        if (!isTrustedProvider(targetPackage)) {
+            return ProviderFactsResult(
+                sourceApp = source,
+                facts = emptyList(),
+                revision = "untrusted",
+                asOfTime = System.currentTimeMillis(),
+                timezone = "UTC",
+                warnings = listOf("$source is not installed or its signature is not trusted"),
             )
         }
 
@@ -189,6 +203,10 @@ internal class FactProviderClient(
     }
 
     companion object {
+        /** The [ProviderFactsResult.revision] values this client sets when a read failed. */
+        val FAILED_READ_REVISIONS =
+            setOf("timeout", "error", "version_mismatch", "unsupported_source", "untrusted")
+
         private const val TAG = "FactProviderClient"
     }
 }

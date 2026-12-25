@@ -41,6 +41,7 @@ internal class DictationServiceV3Binder(
     private val isModelInstalled: (SpeechModelBuild) -> Boolean = { false },
     private val prewarmModel: () -> Unit = {},
     private val onInferenceActivity: () -> Unit = {},
+    private val isEnabled: () -> Boolean = { true },
     private val getCallingUid: () -> Int = { Binder.getCallingUid() },
     private val readAudio: (ParcelFileDescriptor?) -> FloatArray = { descriptor ->
         requireNotNull(descriptor) { "audio descriptor is missing" }
@@ -55,7 +56,7 @@ internal class DictationServiceV3Binder(
     override fun getApiVersion(): Int {
         return authorizedServiceCall(
             authorize = ::enforceCaller,
-            afterAuthorization = prewarmModel,
+            afterAuthorization = ::prewarmIfEnabled,
             call = { DictationContractV3.VERSION },
         )
     }
@@ -63,7 +64,7 @@ internal class DictationServiceV3Binder(
     override fun getCapabilitiesJson(): String {
         return authorizedServiceCall(
             authorize = ::enforceCaller,
-            afterAuthorization = prewarmModel,
+            afterAuthorization = ::prewarmIfEnabled,
             call = {
                 DictationContractV3.json.encodeToString(
                     DictationCapabilities.serializer(),
@@ -93,6 +94,10 @@ internal class DictationServiceV3Binder(
         Log.d(TAG, "transcribe entry t=$requestStartMs")
         enforceCaller()
         val requestId = UUID.randomUUID().toString()
+        if (!isEnabled()) {
+            callback.safeError(requestId, DictationError.UNAUTHORIZED, SWITCHED_OFF, false)
+            return requestId
+        }
         val request = try {
             DictationContractV3.json.decodeFromString(DictationRequest.serializer(), requestJson)
         } catch (_: Exception) {
@@ -151,11 +156,13 @@ internal class DictationServiceV3Binder(
             } catch (error: Throwable) {
                 val mapped = mapError(error)
                 record.error(mapped.first, mapped.second, mapped.third)
-            } finally {
-                inFlight.remove(requestId, record)
-                active.set(false)
-                runCatching { audio?.close() }
             }
+        }
+        // Not a finally in the body: a job cancelled before it starts never runs its body.
+        job.invokeOnCompletion {
+            inFlight.remove(requestId, record)
+            active.set(false)
+            runCatching { audio?.close() }
         }
         record.job = job
         return requestId
@@ -167,6 +174,10 @@ internal class DictationServiceV3Binder(
     ): String {
         enforceCaller()
         val requestId = UUID.randomUUID().toString()
+        if (!isEnabled()) {
+            callback.safeError(requestId, DictationError.UNAUTHORIZED, SWITCHED_OFF, false)
+            return requestId
+        }
         val request = try {
             DictationContractV3.json.decodeFromString(StructureRequest.serializer(), requestJson)
         } catch (_: Exception) {
@@ -191,7 +202,7 @@ internal class DictationServiceV3Binder(
         val job = scope.launch {
             try {
                 val raw = llmEngine.structure(StructurePrompts.forDictation(request.text, request.kinds))
-                Log.d(TAG, "structure raw requestId=$requestId chars=${raw.length} text=${raw.take(400)}")
+                Log.d(TAG, "structure raw requestId=$requestId chars=${raw.length}")
                 val parsed = StructureOutputParser.parse(raw, request.kinds.toSet())
                 val resultJson = DictationContractV3.json.encodeToString(
                     StructureResultFields.serializer(),
@@ -206,13 +217,14 @@ internal class DictationServiceV3Binder(
                 record.error(DictationError.CANCELLED, "Dictation cancelled", false)
             } catch (error: Throwable) {
                 record.error(DictationError.ENGINE_FAILURE, error.message ?: "Structure engine failed", false)
-            } finally {
-                inFlight.remove(requestId, record)
-                active.set(false)
-                // v3 structure bypasses InferenceScheduler, so explicitly refresh the
-                // application's idle-residency clock after this LLM activity.
-                onInferenceActivity()
             }
+        }
+        job.invokeOnCompletion {
+            inFlight.remove(requestId, record)
+            active.set(false)
+            // v3 structure bypasses InferenceScheduler, so explicitly refresh the
+            // application's idle-residency clock after this LLM activity.
+            runCatching { onInferenceActivity() }
         }
         record.job = job
         return requestId
@@ -226,6 +238,10 @@ internal class DictationServiceV3Binder(
     }
 
     private fun enforceCaller(): String = callerAuthorizer(getCallingUid())
+
+    private fun prewarmIfEnabled() {
+        if (isEnabled()) prewarmModel()
+    }
 
     private fun mapError(error: Throwable): Triple<Int, String, Boolean> = when (error) {
         is DictationBusyException -> Triple(DictationError.BUSY, "Dictation is busy", true)
@@ -253,6 +269,7 @@ internal class DictationServiceV3Binder(
 
     private companion object {
         const val TAG = "DictationV3"
+        const val SWITCHED_OFF = "LocalLLM is switched off by its owner"
         val ALLOWED_STRUCTURE_KINDS = setOf("todo", "note")
     }
 

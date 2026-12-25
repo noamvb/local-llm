@@ -13,7 +13,7 @@ import com.noamv.localllm.engine.ModelAcquisitionTransport
 import com.noamv.localllm.engine.ModelAcquirer
 import com.noamv.localllm.engine.ProcessWorkEpoch
 import com.noamv.localllm.engine.ModelResidencyCoordinator
-import com.noamv.localllm.engine.shouldPrewarmOnBind
+import com.noamv.localllm.engine.prewarmInstalledModel
 import com.noamv.localllm.speech.WhisperEngine
 import com.noamv.localllm.speech.SpeechModelBuild
 import com.noamv.localllm.speech.SpeechModelCatalog
@@ -181,7 +181,7 @@ class LocalLlmApplication : Application() {
             work = {
                 // Even reading engine status can initialize the lazy engine and inspect
                 // model storage. Keep that work off the Binder/main caller thread.
-                if (shouldPrewarmOnBind(engine.status.value)) engine.prepare()
+                prewarmInstalledModel(engine, ::recordInferenceActivity)
             },
             onFailure = { error -> Log.w(TAG, "Installed model preparation failed", error) },
         )

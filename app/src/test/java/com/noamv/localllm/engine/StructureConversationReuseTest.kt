@@ -6,6 +6,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -81,6 +82,34 @@ class StructureConversationReuseTest {
         assertEquals(2, created)
     }
 
+    @Test
+    fun aSecondRequestNeverSeesTheFirstRequestsText() {
+        val reuse = StructureConversationReuse<FakeConversation>()
+        val engine = FakeEngineHandle()
+        val seen = mutableListOf<List<String>>()
+
+        listOf("first sentence", "second sentence").forEach { text ->
+            reuse.useFresh(engine, "instruction", ::FakeConversation) { conversation ->
+                conversation.messages += text
+                seen += conversation.messages.toList()
+            }
+        }
+
+        assertEquals(listOf(listOf("first sentence"), listOf("second sentence")), seen)
+    }
+
+    @Test
+    fun aFailedRequestStillReleasesItsConversation() {
+        val reuse = StructureConversationReuse<FakeConversation>()
+        val conversation = FakeConversation()
+
+        assertThrows(IllegalStateException::class.java) {
+            reuse.useFresh<Unit>(FakeEngineHandle(), "instruction", { conversation }) { error("native failure") }
+        }
+
+        assertTrue(conversation.closed)
+    }
+
     private class FakeEngineHandle : AutoCloseable {
         override fun close() = Unit
     }
@@ -88,6 +117,7 @@ class StructureConversationReuseTest {
     private class FakeConversation : AutoCloseable {
         var closed = false
             private set
+        val messages = mutableListOf<String>()
 
         override fun close() {
             closed = true

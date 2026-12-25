@@ -25,6 +25,24 @@ internal class StructureConversationReuse<C : AutoCloseable> {
         return checkNotNull(conversation)
     }
 
+    /**
+     * Runs [block] on a new conversation and releases it. A conversation keeps every message
+     * sent to it, so a second request on the same one would see the first one's dictation.
+     */
+    fun <R> useFresh(
+        engine: Any,
+        instruction: String,
+        create: () -> C,
+        block: (C) -> R,
+    ): R {
+        close()
+        return try {
+            block(getOrCreate(engine, instruction, create))
+        } finally {
+            close()
+        }
+    }
+
     fun closeFor(engine: Any) {
         if (owner === engine) {
             close()

@@ -27,6 +27,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -73,6 +75,7 @@ class InferenceService : Service() {
             isModelInstalled = app.modelStore::isInstalled,
             prewarmModel = app::prewarmModel,
             onInferenceActivity = app::recordInferenceActivity,
+            isEnabled = ::isSwitchedOn,
         )
     }
 
@@ -106,7 +109,9 @@ class InferenceService : Service() {
         override fun getApiVersion(): Int {
             return authorizedServiceCall(
                 authorize = { enforceCaller() },
-                afterAuthorization = { (application as LocalLlmApplication).prewarmModel() },
+                afterAuthorization = {
+                    if (isSwitchedOn()) (application as LocalLlmApplication).prewarmModel()
+                },
                 call = { InsightContract.VERSION },
             )
         }
@@ -122,6 +127,15 @@ class InferenceService : Service() {
         override fun requestInsight(requestJson: String, callback: IInsightCallback): String {
             val callerUid = enforceCaller()
             val requestId = UUID.randomUUID().toString()
+
+            if (!isSwitchedOn()) {
+                callback.safeError(
+                    requestId,
+                    LocalLlmError.INVALID_REQUEST,
+                    "LocalLLM is switched off by its owner",
+                )
+                return requestId
+            }
 
             V1RequestValidator.rawErrorMessage(requestJson)?.let { validationError ->
                 callback.safeError(requestId, LocalLlmError.INVALID_REQUEST, validationError)
@@ -269,6 +283,11 @@ class InferenceService : Service() {
             record.callbackGate.error(failure.code, failure.message)
             throw error
         }
+    }
+
+    /** The owner's master switch. Binder threads may block for this one preference read. */
+    private fun isSwitchedOn(): Boolean = runBlocking {
+        (application as LocalLlmApplication).accessPolicy.masterEnabled.first()
     }
 
     private fun enforceCaller(): Int = Binder.getCallingUid().also(callerAuthorizer::enforceAuthorized)
