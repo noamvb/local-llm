@@ -71,6 +71,49 @@ class WhisperEngineTest {
         holder.join()
     }
 
+    @Test
+    fun `a failed model switch never leaves the freed model in use`() = runTest {
+        File(tempFilesDir, "models/${SpeechModelCatalog.SMALL_EN.fileName}").writeBytes(byteArrayOf(1))
+        val backend = FailingSecondLoadBackend()
+        val engine = WhisperEngine(
+            context = object : ContextWrapper(null) {
+                override fun getFilesDir(): File = tempFilesDir
+            },
+            native = backend,
+        )
+        engine.transcribe(SpeechModelCatalog.BASE_EN, FloatArray(16_000), {})
+
+        val switch = runCatching { engine.transcribe(SpeechModelCatalog.SMALL_EN, FloatArray(16_000), {}) }
+        engine.transcribe(SpeechModelCatalog.BASE_EN, FloatArray(16_000), {})
+
+        assertEquals(true, switch.exceptionOrNull() is DictationEngineFailureException)
+        assertEquals(listOf(1L, 3L), backend.transcribedWith)
+        assertEquals(listOf(1L), backend.freed)
+    }
+
+    private class FailingSecondLoadBackend : WhisperBackend {
+        private var loads = 0L
+        val freed = mutableListOf<Long>()
+        val transcribedWith = mutableListOf<Long>()
+
+        override fun initContext(modelPath: String): Long = (++loads).let { if (it == 2L) 0L else it }
+        override fun freeContext(ctx: Long) {
+            freed += ctx
+        }
+
+        override fun transcribe(
+            ctx: Long,
+            samples: FloatArray,
+            threads: Int,
+            temperatureIncrement: Float,
+        ): String {
+            transcribedWith += ctx
+            return "hello"
+        }
+
+        override fun timingsMs(ctx: Long): LongArray = longArrayOf(1L, 2L, 3L, 4L)
+    }
+
     private class RecordingBackend : WhisperBackend {
         var temperatureIncrement: Float? = null
         var threads: Int? = null

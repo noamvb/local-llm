@@ -108,6 +108,8 @@ class WhisperEngine internal constructor(
     private fun ensureLoaded(build: SpeechModelBuild): Long {
         loaded?.takeIf { it.buildId == build.id }?.let { return it.handle }
         loaded?.let { runCatching { native.freeContext(it.handle) } }
+        // Forgotten at once: if the new model fails to load, nothing may reuse the freed handle.
+        loaded = null
         val modelFile = File(context.filesDir, "models/${build.fileName}")
         if (!modelFile.isFile) throw DictationModelNotInstalledException(build)
         val handle = try {
