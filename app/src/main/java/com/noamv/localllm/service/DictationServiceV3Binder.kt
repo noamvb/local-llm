@@ -156,11 +156,13 @@ internal class DictationServiceV3Binder(
             } catch (error: Throwable) {
                 val mapped = mapError(error)
                 record.error(mapped.first, mapped.second, mapped.third)
-            } finally {
-                inFlight.remove(requestId, record)
-                active.set(false)
-                runCatching { audio?.close() }
             }
+        }
+        // Not a finally in the body: a job cancelled before it starts never runs its body.
+        job.invokeOnCompletion {
+            inFlight.remove(requestId, record)
+            active.set(false)
+            runCatching { audio?.close() }
         }
         record.job = job
         return requestId
@@ -215,13 +217,14 @@ internal class DictationServiceV3Binder(
                 record.error(DictationError.CANCELLED, "Dictation cancelled", false)
             } catch (error: Throwable) {
                 record.error(DictationError.ENGINE_FAILURE, error.message ?: "Structure engine failed", false)
-            } finally {
-                inFlight.remove(requestId, record)
-                active.set(false)
-                // v3 structure bypasses InferenceScheduler, so explicitly refresh the
-                // application's idle-residency clock after this LLM activity.
-                onInferenceActivity()
             }
+        }
+        job.invokeOnCompletion {
+            inFlight.remove(requestId, record)
+            active.set(false)
+            // v3 structure bypasses InferenceScheduler, so explicitly refresh the
+            // application's idle-residency clock after this LLM activity.
+            runCatching { onInferenceActivity() }
         }
         record.job = job
         return requestId

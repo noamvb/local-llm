@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -111,6 +113,34 @@ class DictationServiceV3BinderTest {
         service.cancel(requestId)
         advanceUntilIdle()
         assertEquals(DictationError.CANCELLED, callback.errorCode)
+    }
+
+    @Test
+    fun transcriptionCancelledBeforeItStartsFreesTheSlot() = runTest {
+        val service = makeBinder(FakeEngine())
+        service.cancel(service.transcribe(null, requestJson(), RecordingCallback()))
+        advanceUntilIdle()
+        val next = RecordingCallback()
+
+        service.transcribe(null, requestJson(), next)
+        advanceUntilIdle()
+
+        assertNull(next.errorCode)
+        assertNotNull(next.resultJson)
+    }
+
+    @Test
+    fun structureCancelledBeforeItStartsFreesTheSlot() = runTest {
+        val service = makeBinder(FakeEngine())
+        service.cancel(service.structure(structureRequestJson(), RecordingCallback()))
+        advanceUntilIdle()
+        val next = RecordingCallback()
+
+        service.structure(structureRequestJson(), next)
+        advanceUntilIdle()
+
+        assertNull(next.errorCode)
+        assertNotNull(next.resultJson)
     }
 
     @Test
