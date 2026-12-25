@@ -712,16 +712,23 @@ class ModelStore internal constructor(
      * files are two to three gigabytes each, so an orphan is not a tidiness problem — it
      * is a meaningful chunk of the user's storage that nothing will ever reclaim.
      */
-    suspend fun pruneExcept(keep: ModelBuild): Long = transferMutex.withLock {
-        withContext(Dispatchers.IO) {
-            val keepName = keep.fileName
-            installedFiles()
-                .filter { it.name != keepName && !isSpeechModelFile(it.name) }
-                .sumOf { file ->
-                    val size = file.length()
-                    deleteOrThrow(file, "Could not prune unused model file ${file.name}.")
-                    size
-                }
+    suspend fun pruneExcept(keep: ModelBuild): Long {
+        // A download holds this lock for as long as it runs, and a model load must not wait for
+        // it. Nothing is pruned then; a later load prunes.
+        if (!transferMutex.tryLock()) return 0L
+        return try {
+            withContext(Dispatchers.IO) {
+                val keepName = keep.fileName
+                installedFiles()
+                    .filter { it.name != keepName && !isSpeechModelFile(it.name) }
+                    .sumOf { file ->
+                        val size = file.length()
+                        deleteOrThrow(file, "Could not prune unused model file ${file.name}.")
+                        size
+                    }
+            }
+        } finally {
+            transferMutex.unlock()
         }
     }
 
