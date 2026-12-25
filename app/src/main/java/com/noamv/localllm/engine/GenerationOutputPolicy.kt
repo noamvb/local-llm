@@ -31,6 +31,14 @@ internal object GenerationOutputPolicy {
         (wordLimit(request) * TOKEN_ALLOWANCE_PER_WORD + TOKEN_PADDING)
             .coerceIn(MIN_OUTPUT_TOKENS, HARD_MAX_OUTPUT_TOKENS)
 
+    /**
+     * A structure reply repeats the dictation, so its token ceiling grows with the input. Half a
+     * token per character is about twice what English needs. A reply that is still cut off is not
+     * complete JSON, and the caller gets an error.
+     */
+    fun structureMaxOutputTokens(dictation: String): Int =
+        STRUCTURE_ENVELOPE_TOKENS + dictation.length / 2
+
     fun append(builder: StringBuilder, fragment: String) {
         if (fragment.length > MAX_TERMINAL_CHARACTERS - builder.length) {
             throw GenerationOutputPolicyException(
@@ -55,6 +63,7 @@ internal object GenerationOutputPolicy {
         return text
     }
 
+    private const val STRUCTURE_ENVELOPE_TOKENS = 96
     private const val NUDGE_MAX_WORDS = 20
     private val WORD = Regex("\\S+")
 }

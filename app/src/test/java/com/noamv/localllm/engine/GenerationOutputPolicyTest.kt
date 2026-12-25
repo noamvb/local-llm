@@ -10,6 +10,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GenerationOutputPolicyTest {
+    @Test
+    fun `the structure token budget grows with the dictation`() {
+        assertEquals(96, GenerationOutputPolicy.structureMaxOutputTokens(""))
+        assertEquals(346, GenerationOutputPolicy.structureMaxOutputTokens("a".repeat(500)))
+    }
+
     private fun request(
         task: InsightTask = InsightTask.PERIOD_SUMMARY,
         maxWords: Int = 90,
