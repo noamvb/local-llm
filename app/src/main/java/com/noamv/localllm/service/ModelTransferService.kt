@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.util.Log
+import android.widget.Toast
 import com.noamv.localllm.LocalLlmApplication
 import com.noamv.localllm.R
 import com.noamv.localllm.model.DownloadableModel
@@ -172,6 +173,7 @@ class ModelTransferService : Service() {
                 // A repeated explicit start shares the current run and cannot widen its
                 // one-run network policy.
                 updateForeground(app.modelTransferStatus.value)
+                Toast.makeText(this, R.string.model_transfer_already_running, Toast.LENGTH_LONG).show()
             }
             is TransferStartDecision.Started -> startSession(decision.session)
         }

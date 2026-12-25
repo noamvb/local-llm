@@ -7,4 +7,5 @@
     <string name="notification_channel_transfer">Model transfer</string>
     <string name="notification_channel_transfer_description">Shows the owner-started model download, verification, and installation.</string>
     <string name="model_transfer_cancel">Cancel transfer</string>
+    <string name="model_transfer_already_running">A model download is already running. Tap again after it finishes.</string>
 </resources>
